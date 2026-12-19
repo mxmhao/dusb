@@ -262,7 +262,7 @@ Future<void> runCli(List<String> arguments) async {
   }
   if (results.flag('version')) {
     print(
-      'dusb $version (macOS full chain / Windows enumeration·drivers·transfers·hotplug / Linux enumeration·handle chain·transfers·hotplug implemented; the remaining surfaces advance with the implementation map)',
+      'dusb $version (macOS full chain / Windows enumeration·drivers·transfers·hotplug / Linux enumeration·handle chain·transfers·hotplug implemented; remaining surfaces in progress)',
     );
     return;
   }

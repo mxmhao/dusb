@@ -72,7 +72,7 @@ class _DemoPageState extends State<_DemoPage> {
     try {
       await fn();
     } catch (e) {
-      _say('demo: FAIL — \$e');
+      _say('demo: FAIL — $e');
     } finally {
       setState(() => _busy = false);
     }
@@ -114,13 +114,13 @@ class _DemoPageState extends State<_DemoPage> {
   Future<void> _runProbe() => _guarded(() async {
     final (vid, pid) = _vidPid;
     _say(
-      'demo: permission flow → openDevice vid=\$vid pid=\$pid (dialog is user-confirmed when unauthorized)',
+      'demo: permission flow → openDevice vid=$vid pid=$pid (dialog is user-confirmed when unauthorized)',
     );
     final fd = (await _channel.invokeMethod<int>('openDevice', {
       'vid': vid,
       'pid': pid,
     }))!;
-    _say('demo: fd=\$fd handed over → openFromFd');
+    _say('demo: fd=$fd handed over → openFromFd');
     // Unsupported-surface demo (Android subset):
     try {
       await listDevices();

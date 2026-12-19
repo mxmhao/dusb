@@ -68,7 +68,7 @@ Future<bool> runAndroidFromFdProbe(int fd, {required ProbeLog log}) async {
   // + speed snapshot (GET_SPEED ioctl; kernel <6.3 downgrades to
   // unknown, still PASS — the snapshot semantics are what matters).
   final handle = await UsbDeviceHandle.openFromFd(fd);
-  _pass(log, 'P0 symbol surface + openFromFd adoption (fd=\$fd)');
+  _pass(log, 'P0 symbol surface + openFromFd adoption (fd=$fd)');
   step(
     'descriptor tree (vendorId=0x${handle.deviceDescriptor.vendorId.toRadixString(16)} '
     'configurations=${handle.configurations.length})',

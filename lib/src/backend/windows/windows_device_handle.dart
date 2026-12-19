@@ -76,7 +76,8 @@ final class WindowsDeviceHandle implements BackendDeviceHandle {
   @override
   Future<void> reset() async {
     throw UsbUnsupportedException(
-      'dusb: the Windows backend does not support reset (platform matrix)',
+      'dusb: the Windows backend does not support reset (device-level '
+      'resets belong to the system driver stack)',
     );
   }
 

@@ -1,1 +1,1 @@
-dusb 0.0.1 (macOS full chain / Windows enumeration·drivers·transfers·hotplug / Linux enumeration·handle chain·transfers·hotplug implemented; the remaining surfaces advance with the implementation map)
+dusb <VERSION> (<STATUS>)

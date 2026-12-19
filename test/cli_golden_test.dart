@@ -66,7 +66,7 @@ Future<String> _runDemo(List<String> args) async {
 /// placeholders; drift in the `dusb ` prefix or the parenthesis shape
 /// still goes red.
 String _normalizeVersion(String out) => out.replaceAllMapped(
-  RegExp(r'^dusb \S+\(.*\)$', multiLine: true),
+  RegExp(r'^dusb \S+ \(.*\)$', multiLine: true),
   (m) => 'dusb <VERSION> (<STATUS>)',
 );
 
