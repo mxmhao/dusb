@@ -1,0 +1,10 @@
+{
+  "name": "walker-empty",
+  "provenance": {
+    "kind": "synthetic",
+    "boundary": "empty",
+    "origin": "空 blob——空表（无 IO 纯函数面的零输入形态），不抛不提示"
+  },
+  "blob": "",
+  "expect": []
+}

@@ -1,0 +1,17 @@
+# 示范壳（example，非库本体）——与 flutter create 缺省对齐 + 仓库惯例：
+# 库不提交 lock 文件（依赖解析归消费方；根 .gitignore 同口径）。
+.dart_tool/
+.packages
+pubspec.lock
+build/
+
+# Android 构建机本地路径（flutter 工具生成）
+android/local.properties
+android/.gradle/
+
+# IDE
+.idea/
+*.iml
+
+# macOS
+.DS_Store

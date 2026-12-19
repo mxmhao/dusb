@@ -1,0 +1,22 @@
+{
+  "name": "golden-linux-realtek-bt-radio",
+  "provenance": {
+    "kind": "golden",
+    "origin": "真机抓取（2026-10-27）：Realtek 蓝牙无线电（Full Speed，Bus 004 Dev 018）；/sys/bus/usb/devices/4-4/descriptors 快照 + sysfs 字符串缓存（键 = 描述符索引真值）；26 号票对拍副产物。病态形状：设备级 Wireless 类（e0/1/1）+ 双接口（bNumInterfaces=2）+ 接口 1 六个 alt setting（alt 0 双 bulk + alt 1–5 双 isoc 递增 wMaxPacketSize 9/17/25/33/49）——多接口 × 多 alt × isoc 端点形态",
+    "vid": "0bda",
+    "pid": "4853",
+    "platform": "linux"
+  },
+  "deviceDescriptor": "12 01 00 01 e0 01 01 40 da 0b 53 48 00 00 01 02 03 01",
+  "configurations": [
+    {
+      "value": 1,
+      "blob": "09 02 b1 00 02 01 00 e0 fa 09 04 00 00 03 e0 01 01 04 07 05 81 03 10 00 01 07 05 02 02 40 00 00 07 05 82 02 40 00 00 09 04 01 00 02 e0 01 01 04 07 05 03 01 00 00 01 07 05 83 01 00 00 01 09 04 01 01 02 e0 01 01 04 07 05 03 01 09 00 01 07 05 83 01 09 00 01 09 04 01 02 02 e0 01 01 04 07 05 03 01 11 00 01 07 05 83 01 11 00 01 09 04 01 03 02 e0 01 01 04 07 05 03 01 19 00 01 07 05 83 01 19 00 01 09 04 01 04 02 e0 01 01 04 07 05 03 01 21 00 01 07 05 83 01 21 00 01 09 04 01 05 02 e0 01 01 04 07 05 03 01 31 00 01 07 05 83 01 31 00 01"
+    }
+  ],
+  "strings": {
+    "1": "Realtek",
+    "2": "Bluetooth Radio",
+    "3": "00e04c000001"
+  }
+}

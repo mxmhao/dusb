@@ -1,0 +1,12 @@
+{
+  "name": "walker-blength-one",
+  "provenance": {
+    "kind": "synthetic",
+    "boundary": "blength-one",
+    "origin": "合法 vendor 单条（6B）后接 bLength=1（非零但 < 2，无法指向下一条）——坏尾分支二非零形态：宽松停不抛，产出首条"
+  },
+  "blob": "06 FF 01 02 03 04 01 20",
+  "expect": [
+    { "descriptorType": 255, "length": 6, "bytes": "06 FF 01 02 03 04" }
+  ]
+}

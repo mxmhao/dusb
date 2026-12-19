@@ -1,0 +1,19 @@
+{
+  "name": "synthetic-config-truncated-mid-endpoint",
+  "provenance": {
+    "kind": "synthetic",
+    "boundary": "truncated",
+    "origin": "配置 blob 末端点描述符中途截断（wTotalLength=29 与字节流一致，末端点声明 7 字节仅 4 在场）——解析器不得越界读（测试审查批勘误：原向量声明 32 实给 29，被 wTotalLength 前置检查拦截、越界守卫从未到达）",
+    "vid": "1234",
+    "pid": "0004",
+    "platform": "synthetic"
+  },
+  "deviceDescriptor": "12 01 00 02 00 00 00 40 34 12 78 56 00 01 01 02 03 01",
+  "configurations": [
+    {
+      "value": 1,
+      "blob": "09 02 1d 00 01 01 00 80 19 09 04 00 00 02 08 06 50 00 07 05 81 02 00 02 00 07 05 02 02"
+    }
+  ],
+  "expectMalformed": true
+}

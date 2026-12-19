@@ -1,0 +1,12 @@
+{
+  "name": "walker-blength-out-of-bounds",
+  "provenance": {
+    "kind": "synthetic",
+    "boundary": "blength-out-of-bounds",
+    "origin": "合法 vendor 单条（6B）后接 bLength=8 越剩余 4 字节（08 FF AA 55 为截断残迹）——坏尾分支三中途截断：宽松停不抛，部分进度保留（产出首条）"
+  },
+  "blob": "06 FF 01 02 03 04 08 FF AA 55",
+  "expect": [
+    { "descriptorType": 255, "length": 6, "bytes": "06 FF 01 02 03 04" }
+  ]
+}

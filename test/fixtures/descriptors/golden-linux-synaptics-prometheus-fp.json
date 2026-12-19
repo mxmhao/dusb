@@ -1,0 +1,20 @@
+{
+  "name": "golden-linux-synaptics-prometheus-fp",
+  "provenance": {
+    "kind": "golden",
+    "origin": "真机抓取（2026-10-27）：Synaptics Prometheus MIS Touch 指纹读取器（Full Speed，Bus 004 Dev 017）；/sys/bus/usb/devices/4-3/descriptors 快照 + sysfs 字符串缓存（键 = 描述符索引真值）；26 号票对拍副产物。病态形状：设备级 vendor-specific 类（ff/10/ff）+ 无厂商/产品字符串（iMfg=iProd=0、仅 iSerial=1）+ bulk 与 interrupt 端点混排（bInterval=4 形态）——22 号票传输层真机载体同款",
+    "vid": "06cb",
+    "pid": "00bd",
+    "platform": "linux"
+  },
+  "deviceDescriptor": "12 01 00 02 ff 10 ff 08 cb 06 bd 00 00 00 00 00 01 01",
+  "configurations": [
+    {
+      "value": 1,
+      "blob": "09 02 27 00 01 01 00 a0 32 09 04 00 00 03 ff 00 00 00 07 05 01 02 40 00 00 07 05 81 02 40 00 00 07 05 83 03 08 00 04"
+    }
+  ],
+  "strings": {
+    "1": "a6ade805fd26"
+  }
+}

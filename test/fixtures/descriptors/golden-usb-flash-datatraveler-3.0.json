@@ -1,0 +1,22 @@
+{
+  "name": "golden-usb-flash-datatraveler-3.0",
+  "provenance": {
+    "kind": "golden",
+    "origin": "U 盘主锚（Kingston DataTraveler 3.0）——字节按 bin/dusb.dart --demo 锚样本形状同构构造（06 号票首颗种子）；真机 hex 抓取随验收期扩录（testing §4.2）",
+    "vid": "0951",
+    "pid": "1666",
+    "platform": "demo"
+  },
+  "deviceDescriptor": "12 01 10 02 00 00 00 40 51 09 66 16 00 01 01 02 03 01",
+  "configurations": [
+    {
+      "value": 1,
+      "blob": "09 02 20 00 01 01 00 80 19 09 04 00 00 02 08 06 50 00 07 05 81 02 00 02 00 07 05 02 02 00 02 00"
+    }
+  ],
+  "strings": {
+    "1": "Kingston",
+    "2": "DataTraveler 3.0",
+    "3": "E0D55EA57B7B5B16"
+  }
+}

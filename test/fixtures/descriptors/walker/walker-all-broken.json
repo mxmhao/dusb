@@ -1,0 +1,10 @@
+{
+  "name": "walker-all-broken",
+  "provenance": {
+    "kind": "synthetic",
+    "boundary": "all-broken",
+    "origin": "首条（偏移 0）即 bLength=8 越剩余 5 字节——全坏形态：空表（无任何条目产出），不抛"
+  },
+  "blob": "08 FF 01 02 03",
+  "expect": []
+}

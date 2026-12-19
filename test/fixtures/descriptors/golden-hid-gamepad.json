@@ -1,0 +1,22 @@
+{
+  "name": "golden-hid-gamepad",
+  "provenance": {
+    "kind": "golden",
+    "origin": "手柄副锚（HID 游戏手柄形状，demo 供应商样本）——字节按 bin/dusb.dart --demo 锚样本形状同构构造；真机 hex 抓取随验收期扩录（testing §4.2）",
+    "vid": "16c0",
+    "pid": "05e1",
+    "platform": "demo"
+  },
+  "deviceDescriptor": "12 01 00 02 00 00 00 40 C0 16 E1 05 00 01 01 02 03 01",
+  "configurations": [
+    {
+      "value": 1,
+      "blob": "09 02 20 00 01 01 00 80 32 09 04 00 00 02 03 00 00 00 07 05 81 03 40 00 0A 07 05 02 03 40 00 0A"
+    }
+  ],
+  "strings": {
+    "1": "demo.example",
+    "2": "HID Gamepad",
+    "3": "DEMO-0001"
+  }
+}

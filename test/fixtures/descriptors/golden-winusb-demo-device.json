@@ -1,0 +1,22 @@
+{
+  "name": "golden-winusb-demo-device",
+  "provenance": {
+    "kind": "golden",
+    "origin": "Win 锚形状占位（vendor-specific 0xff 接口 + driver=WinUSB，lsusb golden 覆盖 (driver) 行用）——字节按 bin/dusb.dart --demo 锚样本形状同构构造；真实 WinUSB 设备型号待定（testing §6.2 暂不采购裁定）",
+    "vid": "1234",
+    "pid": "5678",
+    "platform": "demo"
+  },
+  "deviceDescriptor": "12 01 00 02 00 00 00 40 34 12 78 56 00 01 01 02 03 01",
+  "configurations": [
+    {
+      "value": 1,
+      "blob": "09 02 20 00 01 01 00 80 32 09 04 00 00 02 FF FF FF 00 07 05 81 02 00 02 00 07 05 02 02 00 02 00"
+    }
+  ],
+  "strings": {
+    "1": "demo.example",
+    "2": "WinUSB Demo Device",
+    "3": "DEMO-0003"
+  }
+}

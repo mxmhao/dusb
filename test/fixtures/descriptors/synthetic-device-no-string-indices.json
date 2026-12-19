@@ -1,0 +1,18 @@
+{
+  "name": "synthetic-device-no-string-indices",
+  "provenance": {
+    "kind": "synthetic",
+    "boundary": "no-string-indices",
+    "origin": "iManufacturer/iProduct/iSerial 全 0——字符串三态之「无字符串索引」态载体（testing §3.1.4：库核心见索引 0 不去查询；真机亦有此类朴素固件）。配置 blob 为带单接口的合法形态（零接口配置属畸形边界，见 synthetic-config-zero-interfaces——07 号票解析器落地时对齐：本向量焦点在字符串索引，配置部分不承载边界）",
+    "vid": "1234",
+    "pid": "0005",
+    "platform": "synthetic"
+  },
+  "deviceDescriptor": "12 01 00 02 00 00 00 40 34 12 78 56 00 01 00 00 00 01",
+  "configurations": [
+    {
+      "value": 1,
+      "blob": "09 02 12 00 01 01 00 80 19 09 04 00 00 00 ff ff ff 00"
+    }
+  ]
+}

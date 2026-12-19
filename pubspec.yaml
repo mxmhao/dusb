@@ -1,0 +1,32 @@
+name: dusb
+description: Pure-Dart FFI USB host library talking straight to macOS IOKit, Windows WinUSB and Linux usbfs, with zero-copy leases and pipelined streams.
+version: 0.1.0
+repository: https://github.com/mxmhao/dusb
+
+environment:
+  sdk: ^3.12.2
+
+# Platform declaration: android is the fromFd subset (discovery and
+# permissions belong to the app layer); all four platforms listed
+# explicitly so the platforms key never narrows pub.dev inference.
+platforms:
+  android:
+  linux:
+  macos:
+  windows:
+
+topics:
+  - usb
+  - ffi
+  - dart
+  - hardware
+  - native
+
+dependencies:
+  args: ^2.7.0
+  ffi: ^2.1.0
+  meta: ^1.15.0
+
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.25.6

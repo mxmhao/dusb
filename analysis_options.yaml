@@ -1,0 +1,30 @@
+# This file configures the static analysis results for your project (errors,
+# warnings, and lints).
+#
+# This enables the 'recommended' set of lints from `package:lints`.
+# This set helps identify many issues that may lead to problems while
+# consuming or publishing this package, as well as ensuring the
+# package follows a single, idiomatic style.
+#
+# For a smaller set of lints, change this to specify 'package:lints/core.yaml'
+
+include: package:lints/recommended.yaml
+
+# Uncomment the following section to specify additional rules.
+
+# linter:
+#   rules:
+#     - camel_case_types
+
+analyzer:
+  exclude:
+    # Flutter 壳工程（0140）——独立包上下文（example/android_fromfd 自带
+    # pubspec / analysis_options；未跑 flutter pub get 时其 package_config
+    # 不存在，根 analyze 误入即假红）。壳的分析由 flutter analyze 自载。
+    - example/android_fromfd/**
+
+# For more information about the core and recommended sets of lints, see
+# https://dart.dev/go/core-lints
+
+# For additional information about configuring this file, see:
+# https://dart.dev/tools/analysis

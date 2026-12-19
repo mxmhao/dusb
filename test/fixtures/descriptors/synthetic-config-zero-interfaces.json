@@ -1,0 +1,19 @@
+{
+  "name": "synthetic-config-zero-interfaces",
+  "provenance": {
+    "kind": "synthetic",
+    "boundary": "zero-config",
+    "origin": "零长配置：wTotalLength=9 恰为配置头、bNumInterfaces=0——无任何接口的空配置（testing §4.1 合成向量）",
+    "vid": "1234",
+    "pid": "0003",
+    "platform": "synthetic"
+  },
+  "deviceDescriptor": "12 01 00 02 00 00 00 40 34 12 78 56 00 01 01 02 03 01",
+  "configurations": [
+    {
+      "value": 1,
+      "blob": "09 02 09 00 00 01 00 80 19"
+    }
+  ],
+  "expectMalformed": true
+}

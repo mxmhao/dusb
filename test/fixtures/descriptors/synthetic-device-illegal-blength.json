@@ -1,0 +1,14 @@
+{
+  "name": "synthetic-device-illegal-blength",
+  "provenance": {
+    "kind": "synthetic",
+    "boundary": "illegal-length",
+    "origin": "bLength=200（0xC8）超出实际字节流 18——非法长度字段（testing §4.1 合成向量）",
+    "vid": "1234",
+    "pid": "0002",
+    "platform": "synthetic"
+  },
+  "deviceDescriptor": "C8 01 00 02 00 00 00 40 34 12 78 56 00 01 01 02 03 01",
+  "configurations": [],
+  "expectMalformed": true
+}

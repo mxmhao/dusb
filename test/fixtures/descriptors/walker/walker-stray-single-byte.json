@@ -1,0 +1,12 @@
+{
+  "name": "walker-stray-single-byte",
+  "provenance": {
+    "kind": "synthetic",
+    "boundary": "stray-tail",
+    "origin": "合法 vendor 单条（6B）后接孤字节 0x2D（残尾 < 2，bLength 无从读起）——坏尾分支一：nusb 无 warn 的静默停分支，产出首条不提示"
+  },
+  "blob": "06 FF 01 02 03 04 2D",
+  "expect": [
+    { "descriptorType": 255, "length": 6, "bytes": "06 FF 01 02 03 04" }
+  ]
+}

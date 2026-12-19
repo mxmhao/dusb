@@ -1,0 +1,147 @@
+Device 002: ID 0951:1666 DataTraveler 3.0  (port 20.1)
+Device Descriptor:
+  bLength               18
+  bDescriptorType       1
+  bcdUSB                2.10
+  bDeviceClass          0 (Defined at Interface level)
+  bDeviceSubClass       0
+  bDeviceProtocol       0
+  bMaxPacketSize0       64
+  idVendor              0x0951
+  idProduct             0x1666
+  bcdDevice             1.00
+  iManufacturer         1 Kingston
+  iProduct              2 DataTraveler 3.0
+  iSerial               3 E0D55EA57B7B5B16
+  bNumConfigurations    1
+  Configuration Descriptor:
+    bLength               9
+    bDescriptorType       2
+    bConfigurationValue   1
+    bmAttributes          0x80
+      (Bus Powered)
+    MaxPower              50mA
+    Interface Descriptor:
+      bLength               9
+      bDescriptorType       4
+      bInterfaceNumber      0
+      bAlternateSetting     0
+      bInterfaceClass       8 Mass Storage
+      bInterfaceSubClass    6
+      bInterfaceProtocol    80
+      iInterface            0 
+      Endpoint Descriptor:
+        bLength               7
+        bDescriptorType       5
+        bEndpointAddress      0x81  EP 1 IN
+        bmAttributes          2
+          Transfer Type            Bulk
+        wMaxPacketSize        0x0200  1x 512 bytes
+        bInterval             0
+      Endpoint Descriptor:
+        bLength               7
+        bDescriptorType       5
+        bEndpointAddress      0x02  EP 2 OUT
+        bmAttributes          2
+          Transfer Type            Bulk
+        wMaxPacketSize        0x0200  1x 512 bytes
+        bInterval             0
+
+Device 003: ID 16c0:05e1 HID Gamepad  (port 20.2)
+Device Descriptor:
+  bLength               18
+  bDescriptorType       1
+  bcdUSB                2.00
+  bDeviceClass          0 (Defined at Interface level)
+  bDeviceSubClass       0
+  bDeviceProtocol       0
+  bMaxPacketSize0       64
+  idVendor              0x16c0
+  idProduct             0x05e1
+  bcdDevice             1.00
+  iManufacturer         1 demo.example
+  iProduct              2 HID Gamepad
+  iSerial               3 DEMO-0001
+  bNumConfigurations    1
+  Configuration Descriptor:
+    bLength               9
+    bDescriptorType       2
+    bConfigurationValue   1
+    bmAttributes          0x80
+      (Bus Powered)
+    MaxPower              100mA
+    Interface Descriptor:
+      bLength               9
+      bDescriptorType       4
+      bInterfaceNumber      0
+      bAlternateSetting     0
+      bInterfaceClass       3 Human Interface Device
+      bInterfaceSubClass    0
+      bInterfaceProtocol    0
+      iInterface            0 
+      Endpoint Descriptor:
+        bLength               7
+        bDescriptorType       5
+        bEndpointAddress      0x81  EP 1 IN
+        bmAttributes          3
+          Transfer Type            Interrupt
+        wMaxPacketSize        0x0040  1x 64 bytes
+        bInterval             10
+      Endpoint Descriptor:
+        bLength               7
+        bDescriptorType       5
+        bEndpointAddress      0x02  EP 2 OUT
+        bmAttributes          3
+          Transfer Type            Interrupt
+        wMaxPacketSize        0x0040  1x 64 bytes
+        bInterval             10
+
+Device 004: ID 1234:5678 WinUSB Demo Device  (port 20.3)
+  (driver) WinUSB
+Device Descriptor:
+  bLength               18
+  bDescriptorType       1
+  bcdUSB                2.00
+  bDeviceClass          0 (Defined at Interface level)
+  bDeviceSubClass       0
+  bDeviceProtocol       0
+  bMaxPacketSize0       64
+  idVendor              0x1234
+  idProduct             0x5678
+  bcdDevice             1.00
+  iManufacturer         1 demo.example
+  iProduct              2 WinUSB Demo Device
+  iSerial               3 DEMO-0003
+  bNumConfigurations    1
+  Configuration Descriptor:
+    bLength               9
+    bDescriptorType       2
+    bConfigurationValue   1
+    bmAttributes          0x80
+      (Bus Powered)
+    MaxPower              100mA
+    Interface Descriptor:
+      bLength               9
+      bDescriptorType       4
+      bInterfaceNumber      0
+      bAlternateSetting     0
+      bInterfaceClass       255 Vendor Specific
+      bInterfaceSubClass    255
+      bInterfaceProtocol    255
+      iInterface            0 
+      Endpoint Descriptor:
+        bLength               7
+        bDescriptorType       5
+        bEndpointAddress      0x81  EP 1 IN
+        bmAttributes          2
+          Transfer Type            Bulk
+        wMaxPacketSize        0x0200  1x 512 bytes
+        bInterval             0
+      Endpoint Descriptor:
+        bLength               7
+        bDescriptorType       5
+        bEndpointAddress      0x02  EP 2 OUT
+        bmAttributes          2
+          Transfer Type            Bulk
+        wMaxPacketSize        0x0200  1x 512 bytes
+        bInterval             0

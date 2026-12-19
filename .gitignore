@@ -1,0 +1,13 @@
+# Dart
+.dart_tool/
+build/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# macOS
+.DS_Store
+pubspec.lock
+doc/

@@ -1,0 +1,23 @@
+{
+  "name": "synthetic-config-iinterface-matrix",
+  "provenance": {
+    "kind": "synthetic",
+    "boundary": "iinterface-matrix",
+    "origin": "0143 queryInterfaceString 缝载体（0141 批二，用户确认七面缝 2026-11-30）：单配置三接口矩阵——IF0 双 alt（alt0 iInterface=2 / alt1 iInterface=3，首 alt setting 判据载体）+ IF1 iInterface=0（零值短路面）。接口串索引 2/3 与 iManufacturer=1 分置——查询命中必须来自接口描述符的 iInterface 而非设备描述符索引（字符串索引空间共享下的区分性验证）；strings 无 index 0——核心若未短路而发 index 0 读，fake 将交 LANGID 描述符（非 null）即红",
+    "vid": "aaaa",
+    "pid": "0143",
+    "platform": "synthetic"
+  },
+  "deviceDescriptor": "12 01 00 02 00 00 00 40 aa aa 43 01 00 01 01 00 00 01",
+  "configurations": [
+    {
+      "value": 1,
+      "blob": "09 02 24 00 02 01 00 80 32 09 04 00 00 00 ff ff ff 02 09 04 00 01 00 ff ff ff 03 09 04 01 00 00 ff ff ff 00"
+    }
+  ],
+  "strings": {
+    "1": "DUSB queryInterfaceString Matrix",
+    "2": "IF0 ALT0",
+    "3": "IF0 ALT1"
+  }
+}
