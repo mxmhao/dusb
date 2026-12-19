@@ -72,7 +72,7 @@ class MainActivity : FlutterActivity() {
     ) {
         val device = findDevice(usb, vid, pid)
         if (device == null) {
-            result.error("ENODEV", "USB 设备 $vid:$pid 不在（未插 / 无 OTG）", null)
+            result.error("ENODEV", "USB device $vid:$pid not present (not plugged in / no OTG)", null)
             return
         }
         if (usb.hasPermission(device)) {
@@ -87,13 +87,13 @@ class MainActivity : FlutterActivity() {
                 val granted =
                     intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
                 if (!granted) {
-                    result.error("EPERM", "用户拒绝了 USB 权限弹窗", null)
+                    result.error("EPERM", "the user denied the USB permission dialog", null)
                     return
                 }
                 @Suppress("DEPRECATION")
                 val still = intent.getParcelableExtra<UsbDevice>(UsbManager.EXTRA_DEVICE)
                 if (still == null) {
-                    result.error("ENODEV", "授权落地时设备已拔出", null)
+                    result.error("ENODEV", "the device was unplugged before the grant landed", null)
                     return
                 }
                 openAndHandOver(usb, still, result)
@@ -118,13 +118,13 @@ class MainActivity : FlutterActivity() {
     ) {
         val connection = usb.openDevice(device)
         if (connection == null) {
-            result.error("EIO", "openDevice 返回 null（驱动占用 / 内核拒绝）", null)
+            result.error("EIO", "openDevice returned null (driver hold / kernel refusal)", null)
             return
         }
         val fd = connection.fileDescriptor
         if (fd < 0) {
             connection.close()
-            result.error("EIO", "getFileDescriptor 返回 $fd", null)
+            result.error("EIO", "getFileDescriptor returned $fd", null)
             return
         }
         // fd handover complete: never touch the connection afterwards

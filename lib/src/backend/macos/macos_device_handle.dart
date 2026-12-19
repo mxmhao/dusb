@@ -148,7 +148,7 @@ class MacOsDeviceHandle implements BackendDeviceHandle {
   /// Disposed guard (core close orchestration first; backend backstop).
   void _guardDisposed() {
     if (_disposed) {
-      throw StateError('dusb：句柄已关闭（macOS 后端）');
+      throw StateError('dusb: handle already closed (macOS backend)');
     }
   }
 
@@ -158,8 +158,9 @@ class MacOsDeviceHandle implements BackendDeviceHandle {
   void _guardInvalidated() {
     if (_invalidated || _invalidationInFlight) {
       throw const UsbHandleInvalidatedException(
-        'dusb：句柄已因 reset/setConfiguration 废 IO——重枚举后系统侧对象'
-        '已销毁（macOS 后端，async-semantics §6.6/§6.8，0072）',
+        'dusb: handle IO invalidated by reset/setConfiguration — the '
+        'system-side objects were destroyed by the re-enumeration (macOS '
+        'backend)',
       );
     }
   }
@@ -321,8 +322,8 @@ class MacOsDeviceHandle implements BackendDeviceHandle {
           // skipping the entry would desync the descriptor tree from the
           // claim view.
           throw UsbUnknownException(
-            'dusb：GetConfigurationDescriptorPtr($descriptorIndex) 失败'
-            '（IOReturn 0x${kr.toRadixString(16)}）',
+            'dusb: GetConfigurationDescriptorPtr($descriptorIndex) failed '
+            '(IOReturn 0x${kr.toRadixString(16)})',
             osErrorCode: kr,
           );
         }
@@ -413,7 +414,9 @@ class MacOsDeviceHandle implements BackendDeviceHandle {
     int prop(String key) {
       final v = _props[key];
       if (v is! int) {
-        throw UsbUnknownException('dusb：注册表属性 "$key" 缺失，无法重建设备描述符');
+        throw UsbUnknownException(
+          'dusb: registry property "$key" missing; cannot rebuild the device descriptor',
+        );
       }
       return v;
     }
@@ -549,11 +552,15 @@ class MacOsDeviceHandle implements BackendDeviceHandle {
       try {
         await pump.ready;
       } on Object {
-        throw UsbUnknownException('dusb：$what 失败——事件泵孵化失败，控制传输完成通道不可用');
+        throw UsbUnknownException(
+          'dusb: $what failed — event pump spawn failed; the control-transfer completion channel is unavailable',
+        );
       }
       callbackAddress = pump.ioCallbackAddress;
       if (callbackAddress == null) {
-        throw UsbUnknownException('dusb：$what 失败——事件泵就绪但完成回调缺失（内部不一致）');
+        throw UsbUnknownException(
+          'dusb: $what failed — event pump ready but the completion callback is missing (internal inconsistency)',
+        );
       }
     }
     // Re-check guards after the await window. Closed: this call started
@@ -563,8 +570,8 @@ class MacOsDeviceHandle implements BackendDeviceHandle {
     // the Future).
     if (_disposed) {
       throw UsbTransferCancelledException(
-        'dusb：句柄已 close——发起中的控制传输以 Cancelled 终结'
-        '（async-semantics §8.2）',
+        'dusb: handle closed — control transfers in dispatch settle as '
+        'Cancelled (macOS backend)',
       );
     }
     _guardInvalidated();
@@ -645,8 +652,8 @@ class MacOsDeviceHandle implements BackendDeviceHandle {
     // reopen / completion-code mapping).
     if (_claims.isNotEmpty) {
       throw UsbBusyException(
-        'dusb：setConfiguration 前置违反——本句柄已 claim '
-        '${_claims.length} 个接口（async-semantics §6.8，0073-C1）',
+        'dusb: setConfiguration precondition violated — this handle already '
+        'claims ${_claims.length} interface(s)',
       );
     }
     return _flightLedger.roundTrip<void>(
@@ -729,8 +736,8 @@ class MacOsDeviceHandle implements BackendDeviceHandle {
     _backend.finalizeControl(
       (h) => identical(h, this),
       UsbTransferInvalidatedException(
-        'dusb：句柄因 reset/setConfiguration 废 IO——在飞控制传输以 '
-        'invalidated 终结（async-semantics §6.6/§6.8，0072）',
+        'dusb: handle IO invalidated by reset/setConfiguration — in-flight '
+        'control transfers settle as invalidated (macOS backend)',
       ),
     );
     // Batch-terminate in-flight transfers (isomorphic to disconnect, type
@@ -932,8 +939,8 @@ class MacOsDeviceHandle implements BackendDeviceHandle {
       _backend.finalizeControl(
         (h) => identical(h, this),
         UsbTransferCancelledException(
-          'dusb：句柄 dispose——在飞控制传输以 Cancelled 收尾终结'
-          '（async-semantics §8.2）',
+          'dusb: handle dispose — in-flight control transfers settle as '
+          'Cancelled (macOS backend)',
         ),
       );
       if (!_nativeReleasedCompleter.isCompleted) {
@@ -1108,7 +1115,9 @@ class MacOsInterfaceHandle implements BackendInterfaceHandle {
   /// backend-side backstop, aligned with the fake contract).
   void _guardReleased() {
     if (_released) {
-      throw StateError('dusb：接口 $interfaceNumber 已归还（macOS 后端）');
+      throw StateError(
+        'dusb: interface $interfaceNumber already released (macOS backend)',
+      );
     }
   }
 
@@ -1203,8 +1212,9 @@ class MacOsInterfaceHandle implements BackendInterfaceHandle {
     final pipe = _pipes[endpointAddress];
     if (pipe == null) {
       throw UsbUnknownException(
-        'dusb：端点 0x${endpointAddress.toRadixString(16)} 无管道映射'
-        '（alt 竞态 / 描述符失配），clearHalt 不进入系统',
+        'dusb: endpoint 0x${endpointAddress.toRadixString(16)} has no pipe '
+        'mapping (alt race / descriptor mismatch); clearHalt never reaches '
+        'the system',
         osErrorCode: kIOReturnBadArgument,
       );
     }
@@ -1276,28 +1286,34 @@ UsbException mapControlTransferFailure(int kr, String what) {
   switch (kr) {
     case kIOUSBPipeStalled:
       return UsbControlStallException(
-        'dusb：$what 被设备 STALL 拒绝（请求不支持或索引缺失）',
+        'dusb: $what rejected by the device with STALL (request unsupported, or missing index)',
         osErrorCode: kr,
       );
     case kIOUSBTransactionTimeout:
-      return UsbControlTimeoutException('dusb：$what 控制传输超时', osErrorCode: kr);
+      return UsbControlTimeoutException(
+        'dusb: $what control transfer timed out',
+        osErrorCode: kr,
+      );
     case kIOReturnNoDevice:
     case kIOReturnNotOpen:
-      return UsbDisconnectedException('dusb：$what 时设备已断开', osErrorCode: kr);
+      return UsbDisconnectedException(
+        'dusb: device disconnected during $what',
+        osErrorCode: kr,
+      );
     case kIOReturnAborted:
       return UsbTransferCancelledException(
-        'dusb：$what 被取消（AbortPipeZero 收尾）',
+        'dusb: $what cancelled (AbortPipeZero teardown)',
         osErrorCode: kr,
       );
     case kIOReturnOverrun:
     case kIOReturnNotResponding:
       return UsbControlFaultException(
-        'dusb：$what 链路错误（overrun / 设备不响应）',
+        'dusb: $what link error (overrun / device not responding)',
         osErrorCode: kr,
       );
     default:
       return UsbUnknownException(
-        'dusb：$what 失败（IOReturn 0x${kr.toRadixString(16)}）',
+        'dusb: $what failed (IOReturn 0x${kr.toRadixString(16)})',
         osErrorCode: kr,
       );
   }

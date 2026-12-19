@@ -57,7 +57,7 @@ Future<(String, int)> _runCli(List<String> args) async {
 /// together with the goldens).
 Future<String> _runDemo(List<String> args) async {
   final (out, code) = await _runCli(args);
-  expect(code, 0, reason: 'demo 动作不该走失败路径');
+  expect(code, 0, reason: 'demo actions must not take the failure path');
   return out;
 }
 
@@ -66,8 +66,8 @@ Future<String> _runDemo(List<String> args) async {
 /// placeholders; drift in the `dusb ` prefix or the parenthesis shape
 /// still goes red.
 String _normalizeVersion(String out) => out.replaceAllMapped(
-  RegExp(r'^dusb \S+（.*）$', multiLine: true),
-  (m) => 'dusb <VERSION>（<STATUS>）',
+  RegExp(r'^dusb \S+\(.*\)$', multiLine: true),
+  (m) => 'dusb <VERSION> (<STATUS>)',
 );
 
 /// Watch event-line timestamp normalization: clock values become
@@ -82,15 +82,21 @@ String _golden(String name) => File(
 ).readAsStringSync(); // package-root relative (dart test working directory)
 
 void main() {
-  test('--demo 列表：P1 列表行形态（lsusb 字段同形、无 Bus 列 §3.1.3）', () async {
-    expect(await _runDemo(['--demo']), _golden('demo-list.txt'));
-  });
+  test(
+    '--demo list: P1 list-line shape (lsusb field parity, no Bus column)',
+    () async {
+      expect(await _runDemo(['--demo']), _golden('demo-list.txt'));
+    },
+  );
 
-  test('--demo -v：描述符树全形态（嵌套缩进 / 附注 / (driver) 行 / 字符串索引）', () async {
-    expect(await _runDemo(['-v', '--demo']), _golden('demo-verbose.txt'));
-  });
+  test(
+    '--demo -v: full descriptor-tree shape (nested indentation / attribute notes / (driver) lines / string indexes)',
+    () async {
+      expect(await _runDemo(['-v', '--demo']), _golden('demo-verbose.txt'));
+    },
+  );
 
-  test('--demo control in：请求回显 + 结果行（§3.4.1）', () async {
+  test('--demo control in: request echo + result line', () async {
     expect(
       await _runDemo([
         'control',
@@ -107,7 +113,7 @@ void main() {
     );
   });
 
-  test('--demo control out：SET_REPORT 形态回显 + ACK 行', () async {
+  test('--demo control out: SET_REPORT shape echo + ACK line', () async {
     expect(
       await _runDemo([
         'control',
@@ -132,203 +138,236 @@ void main() {
     );
   });
 
-  test('--demo watch：P5 事件行形态（时间戳归一；§3.3 断线补显 + (port) 锚点）', () async {
-    final out = await _runDemo(['watch', '--demo']);
-    expect(_normalizeWatchStamps(out), _golden('demo-watch.txt'));
-  }, timeout: const Timeout(Duration(seconds: 10)));
+  test(
+    '--demo watch: P5 event-line shape (timestamps normalized; disconnect backfill + (port) anchor)',
+    () async {
+      final out = await _runDemo(['watch', '--demo']);
+      expect(_normalizeWatchStamps(out), _golden('demo-watch.txt'));
+    },
+    timeout: const Timeout(Duration(seconds: 10)),
+  );
 
-  group('0158 辅助面：', () {
-    test('--help：usage 体 + 退出码 0', () async {
+  group('auxiliary surfaces:', () {
+    test('--help: usage body + exit code 0', () async {
       final (out, code) = await _runCli(['--help']);
       expect(code, 0);
       expect(out, _golden('help-usage.txt'));
     });
 
-    test('--version：行结构归一（版本号 + 括号散文段占位）+ 退出码 0', () async {
-      final (out, code) = await _runCli(['--version']);
-      expect(code, 0);
-      expect(_normalizeVersion(out), _golden('version.txt'));
-    });
-  });
-
-  group('0158 用法错误面（退出码 2 + stdout = usage 体；stderr 人话行不逐字钉）：', () {
-    // All these paths share the same stdout: the error branch's prose
-    // goes to stderr while the usage body goes to stdout, byte-identical
-    // to --help's stdout (the error branches in bin/dusb.dart share
-    // _printUsage) — reusing the help-usage.txt golden also pins the
-    // usage body itself.
-    void expectUsageError(String description, List<String> args) {
-      test(description, () async {
-        final (out, code) = await _runCli(args);
-        expect(code, 2, reason: '用法错误须置退出码 2（§4）');
-        expect(out, _golden('help-usage.txt'), reason: 'stdout 须为 usage 体');
-      });
-    }
-
-    expectUsageError('未知选项（parser.parse FormatException 路径）', ['-x']);
-    // args 2.7's mandatory validation is lazy (throws only on
-    // ArgResults.option access) — the CLI validates -d up front
-    // instead (see the comment in bin/dusb.dart _runControl), so a
-    // missing -d routes down the usage path like other argument
-    // errors.
-    expectUsageError('control 完参缺 -d（显式前置校验，参数错归一 usage 路径）', [
-      'control',
-      'in',
-      '--request',
-      '0',
-      '--length',
-      '2',
-    ]);
-    expectUsageError('control 缺 -d + --demo 组合（参数错优先于 demo）', [
-      'control',
-      'in',
-      '--request',
-      '0',
-      '--length',
-      '2',
-      '--demo',
-    ]);
-    expectUsageError('control 缺位置参数方向（FormatException 路径）', [
-      'control',
-      '-d',
-      '0951:1666',
-      '--request',
-      '0',
-      '--length',
-      '2',
-      '--demo',
-    ]);
-    expectUsageError('control in 缺 --length（参数错优先于 --demo 组合）', [
-      'control',
-      '-d',
-      '0951:1666',
-      'in',
-      '--request',
-      '0',
-      '--demo',
-    ]);
-    expectUsageError('control --request 非整数（_parseNum 解析失败）', [
-      'control',
-      '-d',
-      '0951:1666',
-      'in',
-      '--request',
-      'zz',
-      '--length',
-      '2',
-    ]);
-    expectUsageError('control --request 超域（域校验 > 0xff）', [
-      'control',
-      '-d',
-      '0951:1666',
-      'in',
-      '--request',
-      '256',
-      '--length',
-      '2',
-    ]);
-    expectUsageError('control out --data 奇数长度（hex 前置校验）', [
-      'control',
-      '-d',
-      '0951:1666',
-      'out',
-      '--request',
-      '0',
-      '--data',
-      'abc',
-    ]);
-    expectUsageError('list -d 坏十六进制（--demo 组合，零硬件）', ['--demo', '-d', 'zz']);
-    expectUsageError('list -d PID 段坏十六进制（--demo 组合）', [
-      '--demo',
-      '-d',
-      '0951:zz',
-    ]);
-    expectUsageError('watch -d 坏十六进制（真路径同步段预解析，先于订阅不挂死）', [
-      'watch',
-      '-d',
-      'zz',
-    ]);
-    expectUsageError(
-      'watch -d PID 段坏十六进制（预解析两段全查——0158 修复原 VID-only 漏入事件回调形态）',
-      ['watch', '-d', '0951:zz'],
-    );
-    expectUsageError('control out --data 坏 hex 值（字节级解析前置——0158 修复原回显后内联解析形态）', [
-      'control',
-      '-d',
-      '0951:1666',
-      'out',
-      '--request',
-      '0',
-      '--data',
-      '00zz',
-    ]);
-    expectUsageError('control out --data 坏 hex 值 + --demo 组合（参数错优先于 demo）', [
-      'control',
-      '-d',
-      '0951:1666',
-      'out',
-      '--request',
-      '0',
-      '--data',
-      '00zz',
-      '--demo',
-    ]);
-  });
-
-  test('0158 control 无匹配设备：退出码 1（真路径；stderr 人话行以 stdout 回显行旁证）', () async {
-    // 0951:1666 is the primary demo anchor id; the match set is always
-    // empty on machines without that hardware. The runtime-error branch
-    // prints no usage body — stdout holding exactly one echo line is
-    // the stdout-side evidence for "prose to stderr, no usage".
-    final (out, code) = await _runCli([
-      'control',
-      '-d',
-      '0951:1666',
-      'in',
-      '--request',
-      '0',
-      '--length',
-      '2',
-    ]);
-    expect(code, 1, reason: '运行错误须置退出码 1（§4）');
-    expect(
-      out,
-      '→ control in standard/device request 00 value 0000 index 0000 '
-      'length 2\n',
+    test(
+      '--version: line-structure normalization (version token + parenthesized prose paragraph as placeholders) + exit code 0',
+      () async {
+        final (out, code) = await _runCli(['--version']);
+        expect(code, 0);
+        expect(_normalizeVersion(out), _golden('version.txt'));
+      },
     );
   });
 
-  group('0158 -d VID[:PID] 过滤面：', () {
-    test('命中 VID 形态（--demo -d 0951 → 主锚一行）', () async {
+  group(
+    'usage-error surface (exit code 2 + stdout = usage body; stderr prose lines not pinned verbatim):',
+    () {
+      // All these paths share the same stdout: the error branch's prose
+      // goes to stderr while the usage body goes to stdout, byte-identical
+      // to --help's stdout (the error branches in bin/dusb.dart share
+      // _printUsage) — reusing the help-usage.txt golden also pins the
+      // usage body itself.
+      void expectUsageError(String description, List<String> args) {
+        test(description, () async {
+          final (out, code) = await _runCli(args);
+          expect(code, 2, reason: 'usage errors must set exit code 2');
+          expect(
+            out,
+            _golden('help-usage.txt'),
+            reason: 'stdout must be the usage body',
+          );
+        });
+      }
+
+      expectUsageError('unknown option (parser.parse FormatException path)', [
+        '-x',
+      ]);
+      // args 2.7's mandatory validation is lazy (throws only on
+      // ArgResults.option access) — the CLI validates -d up front
+      // instead (see the comment in bin/dusb.dart _runControl), so a
+      // missing -d routes down the usage path like other argument
+      // errors.
+      expectUsageError(
+        'control complete args missing -d (explicit up-front validation, argument errors route to the usage path)',
+        ['control', 'in', '--request', '0', '--length', '2'],
+      );
+      expectUsageError(
+        'control missing -d combined with --demo (argument error takes precedence over demo)',
+        ['control', 'in', '--request', '0', '--length', '2', '--demo'],
+      );
+      expectUsageError(
+        'control missing the positional direction argument (FormatException path)',
+        [
+          'control',
+          '-d',
+          '0951:1666',
+          '--request',
+          '0',
+          '--length',
+          '2',
+          '--demo',
+        ],
+      );
+      expectUsageError(
+        'control in missing --length (argument error takes precedence over the --demo combination)',
+        ['control', '-d', '0951:1666', 'in', '--request', '0', '--demo'],
+      );
+      expectUsageError(
+        'control --request non-integer (_parseNum parse failure)',
+        [
+          'control',
+          '-d',
+          '0951:1666',
+          'in',
+          '--request',
+          'zz',
+          '--length',
+          '2',
+        ],
+      );
+      expectUsageError('control --request out of range (range check > 0xff)', [
+        'control',
+        '-d',
+        '0951:1666',
+        'in',
+        '--request',
+        '256',
+        '--length',
+        '2',
+      ]);
+      expectUsageError(
+        'control out --data odd length (hex up-front validation)',
+        [
+          'control',
+          '-d',
+          '0951:1666',
+          'out',
+          '--request',
+          '0',
+          '--data',
+          'abc',
+        ],
+      );
+      expectUsageError(
+        'list -d bad hexadecimal (--demo combination, zero hardware)',
+        ['--demo', '-d', 'zz'],
+      );
+      expectUsageError(
+        'list -d PID segment bad hexadecimal (--demo combination)',
+        ['--demo', '-d', '0951:zz'],
+      );
+      expectUsageError(
+        'watch -d bad hexadecimal (real-path synchronous pre-parsing, before subscribing so it cannot hang)',
+        ['watch', '-d', 'zz'],
+      );
+      expectUsageError(
+        'watch -d PID segment bad hexadecimal (pre-parse checks both segments — the former VID-only form leaked into the event callback)',
+        ['watch', '-d', '0951:zz'],
+      );
+      expectUsageError(
+        'control out --data bad hex value (byte-level parsing up front — the former form parsed inline after the echo)',
+        [
+          'control',
+          '-d',
+          '0951:1666',
+          'out',
+          '--request',
+          '0',
+          '--data',
+          '00zz',
+        ],
+      );
+      expectUsageError(
+        'control out --data bad hex value combined with --demo (argument error takes precedence over demo)',
+        [
+          'control',
+          '-d',
+          '0951:1666',
+          'out',
+          '--request',
+          '0',
+          '--data',
+          '00zz',
+          '--demo',
+        ],
+      );
+    },
+  );
+
+  test(
+    'control no matching device: exit code 1 (real path; stderr prose evidenced by the stdout echo line)',
+    () async {
+      // 0951:1666 is the primary demo anchor id; the match set is always
+      // empty on machines without that hardware. The runtime-error branch
+      // prints no usage body — stdout holding exactly one echo line is
+      // the stdout-side evidence for "prose to stderr, no usage".
+      final (out, code) = await _runCli([
+        'control',
+        '-d',
+        '0951:1666',
+        'in',
+        '--request',
+        '0',
+        '--length',
+        '2',
+      ]);
+      expect(code, 1, reason: 'runtime errors must set exit code 1');
+      expect(
+        out,
+        '→ control in standard/device request 0x00 value 0x0000 index 0x0000 '
+        'length 2\n',
+      );
+    },
+  );
+
+  group('-d VID[:PID] filter surface:', () {
+    test('VID form hit (--demo -d with a bare VID → one primary-anchor line)', () async {
       expect(
         await _runDemo(['--demo', '-d', '0951']),
         _golden('demo-filter-vid.txt'),
       );
     });
 
-    test('命中 VID:PID 形态（--demo -d 16c0:05e1 → 手柄一行）', () async {
+    test('VID:PID form hit (--demo -d 16c0:05e1 → one gamepad line)', () async {
       expect(
         await _runDemo(['--demo', '-d', '16c0:05e1']),
         _golden('demo-filter-vidpid.txt'),
       );
     });
 
-    test('不命中：零行输出 + 退出码 0（list 路径空集非错误）', () async {
-      final (out, code) = await _runCli(['--demo', '-d', '0951:9999']);
-      expect(code, 0);
-      expect(out, '');
-    });
+    test(
+      'no hit: zero-line output + exit code 0 (an empty set on the list path is not an error)',
+      () async {
+        final (out, code) = await _runCli(['--demo', '-d', '0951:9999']);
+        expect(code, 0);
+        expect(out, '');
+      },
+    );
 
-    test('watch 命中 VID:PID（--demo；时间戳归一）', () async {
+    test('watch VID:PID hit (--demo; timestamps normalized)', () async {
       final (out, code) = await _runCli(['watch', '--demo', '-d', '16c0:05e1']);
       expect(code, 0);
       expect(_normalizeWatchStamps(out), _golden('demo-watch-filter.txt'));
     }, timeout: const Timeout(Duration(seconds: 10)));
 
-    test('watch 不命中：回退主锚演示（输出 = demo-watch 金样，时间戳归一）', () async {
-      final (out, code) = await _runCli(['watch', '--demo', '-d', '0951:9999']);
-      expect(code, 0);
-      expect(_normalizeWatchStamps(out), _golden('demo-watch.txt'));
-    }, timeout: const Timeout(Duration(seconds: 10)));
+    test(
+      'watch no hit: falls back to the primary-anchor demo (output = demo-watch golden, timestamps normalized)',
+      () async {
+        final (out, code) = await _runCli([
+          'watch',
+          '--demo',
+          '-d',
+          '0951:9999',
+        ]);
+        expect(code, 0);
+        expect(_normalizeWatchStamps(out), _golden('demo-watch.txt'));
+      },
+      timeout: const Timeout(Duration(seconds: 10)),
+    );
   });
 }

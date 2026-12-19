@@ -2,7 +2,7 @@
   "name": "golden-linux-pr40-label-printer",
   "provenance": {
     "kind": "golden",
-    "origin": "真机抓取（2026-10-27）：YXWL PR40 标签打印机（Full Speed，Bus 004 Dev 016）；/sys/bus/usb/devices/4-2/descriptors 快照 + sysfs 字符串缓存（键 = 描述符索引真值）；26 号票对拍副产物。病态形状：常规单接口 printer 类（class 7 / sub 1 / proto 2 双向）双 bulk——-v 树的 printer 类行载体",
+    "origin": "Captured from a real device (2026-10-27): YXWL PR40 label printer (Full Speed, Bus 004 Dev 016); /sys/bus/usb/devices/4-2/descriptors snapshot + sysfs string cache (keys = true descriptor indexes); parity-batch byproduct. Notable shape: ordinary single-interface printer class (class 7 / sub 1 / proto 2 bidirectional) with dual bulk — carrier for the printer-class line of the -v tree",
     "vid": "5958",
     "pid": "0130",
     "platform": "linux"

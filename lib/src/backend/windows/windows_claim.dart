@@ -85,8 +85,8 @@ ResolvedClaimTarget resolveClaimTarget(
     );
     if (paths.isEmpty) {
       throw UsbDisconnectedException(
-        'dusb：设备 $instanceId 的 WinUSB 设备接口路径不可得——'
-        'claim 与打开之间已拔出或重枚举',
+        'dusb: the WinUSB device interface path for $instanceId is '
+        'unavailable — unplugged or re-enumerated between claim and open',
       );
     }
     return ResolvedClaimTarget(path: paths.first, firstInterface: 0);
@@ -105,8 +105,8 @@ ResolvedClaimTarget _resolveUsbccgpChild(int devinst, int interfaceNumber) {
   final idx = selectUsbccgpChildIndex(numbers, interfaceNumber);
   if (idx < 0) {
     throw UsbNotFoundException(
-      'dusb：接口 $interfaceNumber 不存在（usbccgp 子 PDO 中无 ≤ 该号的'
-      ' &MI_ 承载者）',
+      'dusb: interface $interfaceNumber nonexistent (no &MI_ carrier at '
+      'or under that number among the usbccgp child PDOs)',
     );
   }
   final child = children[idx];

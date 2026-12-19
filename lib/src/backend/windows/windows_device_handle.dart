@@ -68,14 +68,16 @@ final class WindowsDeviceHandle implements BackendDeviceHandle {
   @override
   Future<void> setConfiguration(int configurationValue) async {
     throw UsbUnsupportedException(
-      'dusb：Windows 后端不支持 setConfiguration'
-      '（SPEC §2 平台矩阵——配置操作归系统驱动栈）',
+      'dusb: the Windows backend does not support setConfiguration '
+      '(configuration management belongs to the system driver stack)',
     );
   }
 
   @override
   Future<void> reset() async {
-    throw UsbUnsupportedException('dusb：Windows 后端不支持 reset（SPEC §2 平台矩阵）');
+    throw UsbUnsupportedException(
+      'dusb: the Windows backend does not support reset (platform matrix)',
+    );
   }
 
   @override
@@ -91,8 +93,9 @@ final class WindowsDeviceHandle implements BackendDeviceHandle {
     Duration? timeout,
   }) async {
     throw UsbUnsupportedException(
-      'dusb：Windows 无设备级控制传输（SPEC §2 平台矩阵——一切控制'
-      '传输经接口句柄，官方 recipe 见 windows-drivers §2.3）',
+      'dusb: Windows has no device-level control transfers (all control '
+      'transfers go through interface handles; see the platform notes in '
+      'the API docs)',
     );
   }
 
@@ -103,8 +106,9 @@ final class WindowsDeviceHandle implements BackendDeviceHandle {
     Duration? timeout,
   }) async {
     throw UsbUnsupportedException(
-      'dusb：Windows 无设备级控制传输（SPEC §2 平台矩阵——一切控制'
-      '传输经接口句柄，官方 recipe 见 windows-drivers §2.3）',
+      'dusb: Windows has no device-level control transfers (all control '
+      'transfers go through interface handles; see the platform notes in '
+      'the API docs)',
     );
   }
 
@@ -150,7 +154,7 @@ final class WindowsDeviceHandle implements BackendDeviceHandle {
     for (final g in _groups.values) {
       if (g.contains(interfaceNumber)) {
         throw UsbBusyException(
-          'dusb：接口 $interfaceNumber 已被本句柄 claim（Windows 后端自持查重）',
+          'dusb: interface $interfaceNumber is already claimed by this handle (Windows backend self-claim check)',
         );
       }
     }
@@ -215,7 +219,7 @@ final class WindowsDeviceHandle implements BackendDeviceHandle {
 
   void _guardDisposed() {
     if (_disposed) {
-      throw StateError('dusb：句柄已 dispose（Windows 后端）');
+      throw StateError('dusb: handle already disposed (Windows backend)');
     }
   }
 }
@@ -475,7 +479,7 @@ final class _WinusbGroup {
       final err = getLastError();
       callable.close();
       throw UsbUnknownException(
-        'dusb：CreateThreadpoolIo 失败（GetLastError $err）',
+        'dusb: CreateThreadpoolIo failed (GetLastError $err)',
       );
     }
     _ioCallable = callable;
@@ -682,7 +686,9 @@ final class _WinusbGroup {
     final tpIo = _tpIo;
     if (tpIo == null) {
       // Group torn down — touching a closed handle is UB.
-      throw UsbDisconnectedException('dusb：$what 时设备已断开（组已拆除，Windows 后端）');
+      throw UsbDisconnectedException(
+        'dusb: device disconnected during $what (group torn down; Windows backend)',
+      );
     }
     final completer = Completer<(int, int, Uint8List?)>();
     final native = calloc<_WinTransfer>(); // calloc zeroing = zeroed OVERLAPPED
@@ -798,7 +804,7 @@ final class _WinusbGroup {
   int claim(int interfaceNumber) {
     if (_claimed.contains(interfaceNumber)) {
       throw UsbBusyException(
-        'dusb：接口 $interfaceNumber 已被本句柄 claim（Windows 后端）',
+        'dusb: interface $interfaceNumber is already claimed by this handle (Windows backend)',
       );
     }
     if (interfaceNumber == firstInterface) {
@@ -817,13 +823,13 @@ final class _WinusbGroup {
       final err = getLastError();
       if (err == errorNoMoreItems) {
         throw UsbNotFoundException(
-          'dusb：接口 $interfaceNumber 不存在（关联接口枚举尽）',
+          'dusb: interface $interfaceNumber nonexistent (associated-interface enumeration exhausted)',
           osErrorCode: err,
         );
       }
       throw mapWinControlError(
         err,
-        'claim 接口 $interfaceNumber（GetAssociatedInterface）',
+        'claim of interface $interfaceNumber (GetAssociatedInterface)',
       );
     } finally {
       calloc.free(out);
@@ -1094,19 +1100,19 @@ final class _WinusbGroup {
       case errorDeviceNotConnected:
       case errorNoSuchDevice:
         return UsbDisconnectedException(
-          'dusb：WinUSB 设备接口打开失败——解析与打开之间已拔出或重枚举'
-          '（GetLastError $err）',
+          'dusb: WinUSB device interface open failed — unplugged or '
+          're-enumerated between resolution and open (GetLastError $err)',
           osErrorCode: err,
         );
       case errorAccessDenied:
         return UsbPermissionDeniedException(
-          'dusb：WinUSB 设备接口打开被拒（独占占用或权限不足，'
-          'GetLastError $err）',
+          'dusb: WinUSB device interface open denied (exclusive hold, or '
+          'insufficient privilege; GetLastError $err)',
           osErrorCode: err,
         );
       default:
         return UsbUnknownException(
-          'dusb：WinUSB 设备接口打开 / 初始化失败（GetLastError $err）',
+          'dusb: WinUSB device interface open / initialize failed (GetLastError $err)',
           osErrorCode: err,
         );
     }
@@ -1156,7 +1162,7 @@ final class WindowsInterfaceHandle implements BackendInterfaceHandle {
       if (winUsbGetCurrentAlternateSetting(_winusbHandle, alt) == 0) {
         throw mapWinAltSettingError(
           getLastError(),
-          'queryAltSetting(接口 $interfaceNumber)',
+          'queryAltSetting(interface $interfaceNumber)',
         );
       }
       return alt.value;
@@ -1174,7 +1180,7 @@ final class WindowsInterfaceHandle implements BackendInterfaceHandle {
         0) {
       throw mapWinAltSettingError(
         getLastError(),
-        'setAltSetting(接口 $interfaceNumber → $alternateSetting)',
+        'setAltSetting(interface $interfaceNumber → $alternateSetting)',
       );
     }
   }
@@ -1243,7 +1249,9 @@ final class WindowsInterfaceHandle implements BackendInterfaceHandle {
   /// classifies as Disconnected, delivered as a Future error).
   void _guardGroupAlive(String what) {
     if (_group.isClosed) {
-      throw UsbDisconnectedException('dusb：$what 时设备已断开（组已拆除，Windows 后端）');
+      throw UsbDisconnectedException(
+        'dusb: device disconnected during $what (group torn down; Windows backend)',
+      );
     }
   }
 
@@ -1257,8 +1265,10 @@ final class WindowsInterfaceHandle implements BackendInterfaceHandle {
       throw ArgumentError.value(
         request.index,
         'request.index',
-        'recipient=interface 的 wIndex 低字节必须是本接口号（$interfaceNumber，'
-            'WinUSB 硬规则——违反时请求落空、设备可能挂死，windows-drivers §2.3.2）',
+        'with recipient=interface, the low byte of wIndex must be this '
+            'interface number ($interfaceNumber) — a WinUSB hard rule; '
+            'violating it silently drops the request and may hang the '
+            'device',
       );
     }
   }
@@ -1426,8 +1436,8 @@ final class WindowsInterfaceHandle implements BackendInterfaceHandle {
     // the code; a torn-down group classifies as Disconnected.
     if (_group.isClosed) {
       throw UsbDisconnectedException(
-        'dusb：清除端点 0x${endpointAddress.toRadixString(16)} STALL 时'
-        '设备已断开（组已拆除）',
+        'dusb: device disconnected while clearing the STALL of endpoint '
+        '0x${endpointAddress.toRadixString(16)} (group torn down)',
       );
     }
     if (winUsbResetPipe(_winusbHandle, endpointAddress) == 0) {
@@ -1437,13 +1447,13 @@ final class WindowsInterfaceHandle implements BackendInterfaceHandle {
         errorDeviceNotConnected ||
         errorNoSuchDevice ||
         errorBadCommand => UsbDisconnectedException(
-          'dusb：清除端点 0x${endpointAddress.toRadixString(16)} STALL 时'
-          '设备已断开',
+          'dusb: device disconnected while clearing the STALL of endpoint '
+          '0x${endpointAddress.toRadixString(16)}',
           osErrorCode: err,
         ),
         _ => UsbUnknownException(
-          'dusb：ResetPipe(0x${endpointAddress.toRadixString(16)}) 失败'
-          '（GetLastError $err）',
+          'dusb: ResetPipe(0x${endpointAddress.toRadixString(16)}) failed '
+          '(GetLastError $err)',
           osErrorCode: err,
         ),
       };
@@ -1513,7 +1523,9 @@ final class WindowsInterfaceHandle implements BackendInterfaceHandle {
   /// interface; same defense backend-side, macOS / fake parity).
   void _guardReleased() {
     if (_released) {
-      throw StateError('dusb：接口 $interfaceNumber 已归还（Windows 后端）');
+      throw StateError(
+        'dusb: interface $interfaceNumber already released (Windows backend)',
+      );
     }
   }
 }

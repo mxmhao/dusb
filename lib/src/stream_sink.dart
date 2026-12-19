@@ -92,9 +92,10 @@ abstract interface class OutEndpointPipelineHost
 /// program on the type, not the message).
 UsbEndpointExclusiveException _pipelineExclusiveRejection(String what) =>
     UsbEndpointExclusiveException(
-      'dusb：$what 不进入系统——macOS interrupt 端点上带 timeout 的便捷'
-      '调用与并发传输互斥：timed 便捷调用在飞中（async-semantics '
-      '§4.3.2/§4.3.3，buffers §3.4.8；时序冲突——待在飞终结后重试即成功）',
+      'dusb: $what never reaches the system — timed convenience calls on '
+      'macOS interrupt endpoints are mutually exclusive with concurrent '
+      'transfers: a timed convenience call is in flight (a timing conflict '
+      '— retrying after the in-flight settlement succeeds)',
     );
 
 // ---------------------------------------------------------------------------
@@ -192,8 +193,9 @@ final class _FrozenStreamPipeline implements _StreamPipelineFace {
   @override
   void setNumTransfers(int numTransfers) {
     throw StateError(
-      'dusb：流管道已死（死态端点上的冻结流——订阅即 Cancelled 关闭），'
-      '不得再调深度（§8.2 同款先例）',
+      'dusb: the stream pipeline is dead (a frozen stream on a dead '
+      'endpoint — the subscription closes with Cancelled); depth can no '
+      'longer be set',
     );
   }
 }
@@ -258,14 +260,16 @@ final class _StreamPipeline implements TransferPipeline, _StreamPipelineFace {
       throw ArgumentError.value(
         numTransfers,
         'numTransfers',
-        '流水线深度须为正（§7.1——深度是调用方的责任，库侧至少保有 1 个；'
-            '停流走订阅 pause / 取消订阅，async-semantics §7.7）',
+        'pipeline depth must be positive (depth is the caller\'s '
+            'responsibility; the library keeps at least 1; to stop the '
+            'stream, pause or cancel the subscription)',
       );
     }
     if (_dead) {
       throw StateError(
-        'dusb：流管道已死（订阅取消 / 错误关闭 / cancelAll·release·close '
-        '击杀），不得再调深度（§8.2 同款先例）',
+        'dusb: the stream pipeline is dead (subscription cancelled / error '
+        'close / killed by cancelAll·release·close); depth can no longer '
+        'be set',
       );
     }
     _numTransfers = numTransfers;
@@ -285,7 +289,7 @@ final class _StreamPipeline implements TransferPipeline, _StreamPipelineFace {
     // submit ordering).
     if (_host.pipelineTimedExclusiveHeld) {
       _dead = true;
-      _controller.addError(_pipelineExclusiveRejection('stream 订阅'));
+      _controller.addError(_pipelineExclusiveRejection('stream subscription'));
       _controller.close();
       return;
     }
@@ -489,7 +493,7 @@ final class _SinkPipeline implements StreamSink<Uint8List>, TransferPipeline {
     // exclusivity criterion instead (the timed call is refused) —
     // not this scenario.
     if (_host.pipelineTimedExclusiveHeld) {
-      _fail(_pipelineExclusiveRejection('sink 创建'));
+      _fail(_pipelineExclusiveRejection('sink creation'));
       return;
     }
     // Interrupt endpoint + terminateWithZeroLengthPacket: an
@@ -557,7 +561,9 @@ final class _SinkPipeline implements StreamSink<Uint8List>, TransferPipeline {
   @override
   void add(Uint8List data) {
     if (_inAddStream) {
-      throw StateError('dusb：addStream 进行中不得直接 add（StreamSink 契约）');
+      throw StateError(
+        'dusb: no direct add while addStream is in progress (StreamSink contract)',
+      );
     }
     _addUnchecked(data);
   }
@@ -580,14 +586,18 @@ final class _SinkPipeline implements StreamSink<Uint8List>, TransferPipeline {
       throw ArgumentError.value(
         data,
         'data',
-        '零长 add 无意义（ZLP 归 terminateWithZeroLengthPacket，buffers §3.3.2）',
+        'a zero-length add is meaningless (ZLP belongs to terminateWithZeroLengthPacket)',
       );
     }
     if (_dead) {
-      throw StateError('dusb：sink 已关闭（done 已定格），不得再 add');
+      throw StateError(
+        'dusb: sink is closed (done already settled); no further add',
+      );
     }
     if (_closing) {
-      throw StateError('dusb：sink close() 已发起（冲刷中），不得再 add（StreamSink 契约）');
+      throw StateError(
+        'dusb: sink close() is in flight (flushing); no further add (StreamSink contract)',
+      );
     }
     final batch = _batch;
     final size = _batchSize;
@@ -628,7 +638,9 @@ final class _SinkPipeline implements StreamSink<Uint8List>, TransferPipeline {
     // deliberate asymmetry with add; [_fail] aborts an in-flight
     // addStream with the same error).
     if (_closing) {
-      throw StateError('dusb：sink close() 已发起（冲刷中），不得再 addError（与 add 同律）');
+      throw StateError(
+        'dusb: sink close() is in flight (flushing); no further addError (same law as add)',
+      );
     }
     _fail(error, stackTrace);
   }
@@ -636,10 +648,12 @@ final class _SinkPipeline implements StreamSink<Uint8List>, TransferPipeline {
   @override
   Future<void> addStream(Stream<Uint8List> stream) {
     if (_inAddStream) {
-      throw StateError('dusb：addStream 已在进行中');
+      throw StateError('dusb: an addStream is already in progress');
     }
     if (_dead) {
-      throw StateError('dusb：sink 已关闭（done 已定格），不得再 addStream');
+      throw StateError(
+        'dusb: sink is closed (done already settled); no further addStream',
+      );
     }
     _inAddStream = true;
     final completer = Completer<void>();
@@ -695,7 +709,9 @@ final class _SinkPipeline implements StreamSink<Uint8List>, TransferPipeline {
   @override
   Future<void> close() {
     if (_inAddStream) {
-      throw StateError('dusb：addStream 进行中不得 close（StreamSink 契约）');
+      throw StateError(
+        'dusb: no close while addStream is in progress (StreamSink contract)',
+      );
     }
     if (_closing || _dead) return done;
     _closing = true;
@@ -718,14 +734,15 @@ final class _SinkPipeline implements StreamSink<Uint8List>, TransferPipeline {
       throw ArgumentError.value(
         numTransfers,
         'numTransfers',
-        '在飞上限须为正（0169——nusb 写侧 assert 同款；停流走不再 add / '
-            'close 两口，第三形态不设）',
+        'the in-flight cap must be positive (nusb asserts the same on '
+            'the write side; stopping the flow means no further add / '
+            'close — no third form exists)',
       );
     }
     if (_closing || _dead) {
       throw StateError(
-        'dusb：sink 已关闭（close 已发起〔冲刷中〕或 done 已定格），'
-        '不得再调在飞上限（§8.2 同款先例）',
+        'dusb: sink is closed (close in flight [flushing], or done '
+        'already settled); the in-flight cap can no longer be set',
       );
     }
     _numTransfers = numTransfers;
@@ -816,9 +833,10 @@ final class _SinkPipeline implements StreamSink<Uint8List>, TransferPipeline {
       _host.pipelineDetach(this);
       _done.completeError(
         const UsbInvalidTransferException(
-          'dusb：sink 关闭的 ZLP 不进入系统——terminateWithZeroLengthPacket '
-          '是 bulk 终止语义，interrupt 端点不可用（buffers §3.4.9；参数错误型'
-          '——重试无意义，async-semantics §4.3.3）',
+          'dusb: the sink-closing ZLP never reaches the system — '
+          'terminateWithZeroLengthPacket is a bulk termination semantic, '
+          'unavailable on interrupt endpoints (an argument-error shape — '
+          'retrying is pointless)',
         ),
       );
       return;
@@ -841,7 +859,9 @@ final class _SinkPipeline implements StreamSink<Uint8List>, TransferPipeline {
     _queued.clear(); // cap queue dropped too (data never entered the system)
     final doneError = error is UsbTransferException
         ? error
-        : UsbOtherException('dusb：sink 收到非传输族错误：$error');
+        : UsbOtherException(
+            'dusb: sink received a non-transfer-family error: $error',
+          );
     // **Settle done before cancelling the source subscription**: the
     // source's onCancel may re-enter this method synchronously (e.g.
     // it calls addError) — settling done first dissolves the

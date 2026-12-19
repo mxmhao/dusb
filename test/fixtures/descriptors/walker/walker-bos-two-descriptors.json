@@ -3,7 +3,7 @@
   "provenance": {
     "kind": "synthetic",
     "boundary": "positive",
-    "origin": "手算 BOS 双成员：头 5B（05 0F，wTotalLength=0x000C=12 与 blob 全长自洽、bNumDeviceCaps=2 与后随条目数自洽）+ USB 2.0 Extension 7B（07 10 02 00 00 00 00，tinyusb BOS 宏形态同构）——恰好取尽无残尾"
+    "origin": "Hand-computed BOS with two members: 5B header (05 0F, wTotalLength=0x000C=12 consistent with the full blob length, bNumDeviceCaps=2 consistent with the number of following entries) + USB 2.0 Extension 7B (07 10 02 00 00 00 00, matching the tinyusb BOS macro shape) — consumed exactly with no trailing bytes"
   },
   "blob": "05 0F 0C 00 02 07 10 02 00 00 00 00",
   "expect": [

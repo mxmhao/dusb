@@ -3,7 +3,7 @@
   "provenance": {
     "kind": "synthetic",
     "boundary": "positive",
-    "origin": "手算 vendor 自定义双条（类型 0xFF）：6B（载荷 01 02 03 04）+ 10B（载荷 AA 55 与 6 个零）——walker 不解读类型、非标长度（6/10 ∉ {7,9}）直取的载体"
+    "origin": "Hand-computed vendor-defined pair (type 0xFF): 6B (payload 01 02 03 04) + 10B (payload AA 55 and six zeros) — carrier for the walker taking entries directly without interpreting types, with non-standard lengths (6/10 not in {7,9})"
   },
   "blob": "06 FF 01 02 03 04 0A FF AA 55 00 00 00 00 00 00",
   "expect": [

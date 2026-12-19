@@ -61,8 +61,8 @@ final class _Harness {
 
 /// The swept synthetic Cancelled message, pinned verbatim as a zero-drift contract.
 final _cancelledMessage =
-    'dusb：句柄已 close——在飞控制类设备级操作以 Cancelled 终结'
-    '（async-semantics §8.2）';
+    'dusb: handle closed — in-flight control-class device-level '
+    'operations settle as Cancelled';
 
 Matcher _cancelledMatcher() => isA<UsbTransferCancelledException>().having(
   (e) => e.message,
@@ -71,264 +71,320 @@ Matcher _cancelledMatcher() => isA<UsbTransferCancelledException>().having(
 );
 
 void main() {
-  group('0172 flight 账本：swept 合成 Cancelled（§8.2 扫尾）', () {
-    test('cancelScope 在飞以 Cancelled 合成终结（文案字面钉）', () async {
-      final h = _Harness();
-      final ledger = h.ledger();
-      var applied = false;
-      final future = ledger.roundTrip<void>(
-        const _Ping(1),
-        cancelScope: true,
-        apply: (_) {
-          applied =
-              true; // A late real reply only runs lateSideEffects; apply must stay unreachable.
+  group('flight ledger: swept synthetic Cancelled (sweep)', () {
+    test(
+      'cancelScope members in flight settle as synthetic Cancelled (message pinned verbatim)',
+      () async {
+        final h = _Harness();
+        final ledger = h.ledger();
+        var applied = false;
+        final future = ledger.roundTrip<void>(
+          const _Ping(1),
+          cancelScope: true,
+          apply: (_) {
+            applied =
+                true; // A late real reply only runs lateSideEffects; apply must stay unreachable.
+          },
+        );
+        // No reply yet means the real response is in flight; sweeping synthesizes the outcome synchronously (dispose initiation side).
+        ledger.sweepCancelScope();
+        await expectLater(future, throwsA(_cancelledMatcher()));
+        expect(applied, isFalse);
+        expect(h.calls.single, isA<_Ping>());
+      },
+    );
+
+    test(
+      'non-cancelScope members are not swept (natural settlement — reset/claim family)',
+      () async {
+        final h = _Harness();
+        final ledger = h.ledger();
+        final future = ledger.roundTrip<int>(
+          const _Ping(2),
+          cancelScope: false,
+          apply: (reply) => (reply as _Ok).tag,
+        );
+        ledger.sweepCancelScope();
+        h.waiters.single.complete(const _Ok(2));
+        expect(await future, 2);
+      },
+    );
+
+    test(
+      'sweep is idempotent (a second sweep is a no-op — first established wins)',
+      () async {
+        final h = _Harness();
+        final ledger = h.ledger();
+        final future = ledger.roundTrip<void>(
+          const _Ping(3),
+          cancelScope: true,
+          apply: (_) {},
+        );
+        ledger.sweepCancelScope();
+        ledger
+            .sweepCancelScope(); // Idempotent: a repeated sweep must not complete the future twice.
+        await expectLater(future, throwsA(_cancelledMatcher()));
+      },
+    );
+
+    test(
+      'late real reply after swept: user face not rewritten, the late reply runs lateSideEffects',
+      () async {
+        final h = _Harness();
+        final ledger = h.ledger();
+        final lateTags = <int>[];
+        final future = ledger.roundTrip<void>(
+          const _Ping(4),
+          cancelScope: true,
+          apply: (_) => fail('apply unreachable after swept'),
+          lateSideEffects: (reply) => lateTags.add((reply as _Ok).tag),
+        );
+        ledger.sweepCancelScope();
+        await expectLater(future, throwsA(_cancelledMatcher()));
+        h.waiters.single.complete(const _Ok(4)); // The late real reply.
+        await ledger.awaitInFlight();
+        expect(lateTags, [4]);
+      },
+    );
+  });
+
+  group(
+    'flight ledger: lateSideEffects swallow (defensive path first testable)',
+    () {
+      test(
+        'swallow — a late apply throwing causes no zone crash, settled still completes (the dispose wait face never hangs)',
+        () async {
+          final h = _Harness();
+          final ledger = h.ledger();
+          var lateRan = false;
+          final future = ledger.roundTrip<void>(
+            const _Ping(5),
+            cancelScope: true,
+            apply: (_) => fail('apply unreachable after swept'),
+            lateSideEffects: (_) {
+              lateRan = true;
+              throw StateError(
+                'dusb: lateSideEffects threw unexpectedly (test script)',
+              );
+            },
+          );
+          ledger.sweepCancelScope();
+          await expectLater(future, throwsA(_cancelledMatcher()));
+          h.waiters.single.complete(const _Ok(5));
+          // Without the swallow, the throw would escape into an unlistened future
+          // (a zone-level crash) and the settled wait would hang; the test
+          // timeout catches that failure mode.
+          await ledger.awaitInFlight();
+          expect(lateRan, isTrue);
         },
       );
-      // No reply yet means the real response is in flight; sweeping synthesizes the outcome synchronously (dispose initiation side).
-      ledger.sweepCancelScope();
-      await expectLater(future, throwsA(_cancelledMatcher()));
-      expect(applied, isFalse);
-      expect(h.calls.single, isA<_Ping>());
-    });
+    },
+  );
 
-    test('非 cancelScope 成员不扫（自然终结——reset/claim 族）', () async {
-      final h = _Harness();
-      final ledger = h.ledger();
-      final future = ledger.roundTrip<int>(
-        const _Ping(2),
-        cancelScope: false,
-        apply: (reply) => (reply as _Ok).tag,
-      );
-      ledger.sweepCancelScope();
-      h.waiters.single.complete(const _Ok(2));
-      expect(await future, 2);
-    });
+  group('flight ledger: settled wait face (dispose wait)', () {
+    test(
+      'empty table answers immediately (dispose wait resolves directly with nothing in flight)',
+      () async {
+        final h = _Harness();
+        final ledger = h.ledger();
+        await ledger.awaitInFlight();
+      },
+    );
 
-    test('扫尾幂等（二次扫尾 no-op——先成立者胜）', () async {
-      final h = _Harness();
-      final ledger = h.ledger();
-      final future = ledger.roundTrip<void>(
-        const _Ping(3),
-        cancelScope: true,
-        apply: (_) {},
-      );
-      ledger.sweepCancelScope();
-      ledger
-          .sweepCancelScope(); // Idempotent: a repeated sweep must not complete the future twice.
-      await expectLater(future, throwsA(_cancelledMatcher()));
-    });
+    test(
+      'completes once the real reply arrives; table emptied (later waits answer immediately)',
+      () async {
+        final h = _Harness();
+        final ledger = h.ledger();
+        final future = ledger.roundTrip<int>(
+          const _Ping(6),
+          cancelScope: false,
+          apply: (reply) => (reply as _Ok).tag,
+        );
+        var settled = false;
+        final waiting = ledger.awaitInFlight().then((_) => settled = true);
+        expect(
+          settled,
+          isFalse,
+        ); // Reply not yet arrived: the wait face stays pending.
+        h.waiters.single.complete(const _Ok(6));
+        expect(await future, 6);
+        await waiting;
+        expect(settled, isTrue);
+        await ledger.awaitInFlight(); // Table now empty: resolves immediately.
+      },
+    );
 
-    test('swept 后迟到真响应：用户面不改写（§4.2）、迟到跑 lateSideEffects', () async {
-      final h = _Harness();
-      final ledger = h.ledger();
-      final lateTags = <int>[];
-      final future = ledger.roundTrip<void>(
-        const _Ping(4),
-        cancelScope: true,
-        apply: (_) => fail('swept 后 apply 不可达'),
-        lateSideEffects: (reply) => lateTags.add((reply as _Ok).tag),
-      );
-      ledger.sweepCancelScope();
-      await expectLater(future, throwsA(_cancelledMatcher()));
-      h.waiters.single.complete(const _Ok(4)); // The late real reply.
-      await ledger.awaitInFlight();
-      expect(lateTags, [4]);
-    });
+    test(
+      'channel failure also completes (onError branch covered alike)',
+      () async {
+        final h = _Harness();
+        final ledger = h.ledger();
+        final future = ledger.roundTrip<void>(
+          const _Ping(7),
+          cancelScope: false,
+          apply: (_) {},
+        );
+        h.waiters.single.completeError(
+          StateError('dusb: channel failure (test script)'),
+        );
+        await expectLater(future, throwsStateError);
+        await ledger.awaitInFlight();
+      },
+    );
+
+    test(
+      'apply throw routes to the user face, settled still completes',
+      () async {
+        final h = _Harness();
+        final ledger = h.ledger();
+        final future = ledger.roundTrip<void>(
+          const _Ping(8),
+          cancelScope: false,
+          apply: (_) => throw StateError('dusb: apply threw (test script)'),
+        );
+        h.waiters.single.complete(const _Ok(8));
+        await expectLater(future, throwsStateError);
+        await ledger.awaitInFlight();
+      },
+    );
+
+    test(
+      'swept + channel failure: user face stays Cancelled (first established wins), settled completes',
+      () async {
+        final h = _Harness();
+        final ledger = h.ledger();
+        final future = ledger.roundTrip<void>(
+          const _Ping(9),
+          cancelScope: true,
+          apply: (_) {},
+        );
+        ledger.sweepCancelScope();
+        h.waiters.single.completeError(
+          StateError('dusb: channel failure (test script)'),
+        );
+        await expectLater(future, throwsA(_cancelledMatcher()));
+        await ledger.awaitInFlight();
+      },
+    );
   });
 
-  group('0172 flight 账本：lateSideEffects 吞除（防御路径首次可测）', () {
-    test('吞除——迟到应用抛出无 ZONE 崩溃、settled 仍完结（dispose 等待面不悬置）', () async {
-      final h = _Harness();
-      final ledger = h.ledger();
-      var lateRan = false;
-      final future = ledger.roundTrip<void>(
-        const _Ping(5),
-        cancelScope: true,
-        apply: (_) => fail('swept 后 apply 不可达'),
-        lateSideEffects: (_) {
-          lateRan = true;
-          throw StateError('dusb：lateSideEffects 意外抛出（测试剧本）');
+  group(
+    'flight ledger: invalidation window open/close ordering and guaranteed close on both branches',
+    () {
+      test(
+        'success branch: the window opens in the synchronous send section and closes after apply',
+        () async {
+          final h = _Harness();
+          final events = <String>[];
+          final ledger = h.ledger(
+            invalidationWindow: (
+              open: () => events.add('open'),
+              close: () => events.add('close'),
+            ),
+          );
+          final future = ledger.roundTrip<void>(
+            const _Ping(10),
+            cancelScope: true,
+            invalidating: true,
+            apply: (_) => events.add('apply'),
+          );
+          // The window opens in the synchronous send section (before the channel Future exists), so the busy-gate guard takes effect immediately.
+          expect(events, ['open']);
+          h.waiters.single.complete(const _Ok(10));
+          await future;
+          expect(events, ['open', 'apply', 'close']);
         },
       );
-      ledger.sweepCancelScope();
-      await expectLater(future, throwsA(_cancelledMatcher()));
-      h.waiters.single.complete(const _Ok(5));
-      // Without the swallow, the throw would escape into an unlistened future
-      // (a zone-level crash) and the settled wait would hang; the test
-      // timeout catches that failure mode.
-      await ledger.awaitInFlight();
-      expect(lateRan, isTrue);
-    });
-  });
 
-  group('0172 flight 账本：settled 等待面（dispose 等待）', () {
-    test('空表即答（无在飞时 dispose 等待直达）', () async {
-      final h = _Harness();
-      final ledger = h.ledger();
-      await ledger.awaitInFlight();
-    });
+      test(
+        'failure branch: onError closes the window without fail (close precedes user-face error delivery)',
+        () async {
+          final h = _Harness();
+          final events = <String>[];
+          final ledger = h.ledger(
+            invalidationWindow: (
+              open: () => events.add('open'),
+              close: () => events.add('close'),
+            ),
+          );
+          final future = ledger.roundTrip<void>(
+            const _Ping(11),
+            cancelScope: false,
+            invalidating: true,
+            apply: (_) => fail('apply unreachable on the failure branch'),
+          );
+          expect(events, ['open']);
+          h.waiters.single.completeError(
+            StateError('dusb: channel failure (test script)'),
+          );
+          await expectLater(future, throwsStateError);
+          expect(events, ['open', 'close']);
+        },
+      );
 
-    test('真响应到达后完结；表内清空（后续等待即答）', () async {
-      final h = _Harness();
-      final ledger = h.ledger();
-      final future = ledger.roundTrip<int>(
-        const _Ping(6),
-        cancelScope: false,
-        apply: (reply) => (reply as _Ok).tag,
+      test(
+        'swept late-apply branch: the window closes without fail after lateSideEffects',
+        () async {
+          final h = _Harness();
+          final events = <String>[];
+          final ledger = h.ledger(
+            invalidationWindow: (
+              open: () => events.add('open'),
+              close: () => events.add('close'),
+            ),
+          );
+          final future = ledger.roundTrip<void>(
+            const _Ping(12),
+            cancelScope: true,
+            invalidating: true,
+            apply: (_) => fail('apply unreachable after swept'),
+            lateSideEffects: (_) => events.add('late'),
+          );
+          ledger.sweepCancelScope();
+          await expectLater(future, throwsA(_cancelledMatcher()));
+          h.waiters.single.complete(const _Ok(12));
+          await ledger.awaitInFlight();
+          expect(events, ['open', 'late', 'close']);
+        },
       );
-      var settled = false;
-      final waiting = ledger.awaitInFlight().then((_) => settled = true);
-      expect(
-        settled,
-        isFalse,
-      ); // Reply not yet arrived: the wait face stays pending.
-      h.waiters.single.complete(const _Ok(6));
-      expect(await future, 6);
-      await waiting;
-      expect(settled, isTrue);
-      await ledger.awaitInFlight(); // Table now empty: resolves immediately.
-    });
 
-    test('通道失败亦完结（onError 分支同覆盖）', () async {
-      final h = _Harness();
-      final ledger = h.ledger();
-      final future = ledger.roundTrip<void>(
-        const _Ping(7),
-        cancelScope: false,
-        apply: (_) {},
-      );
-      h.waiters.single.completeError(StateError('dusb：通道失败（测试剧本）'));
-      await expectLater(future, throwsStateError);
-      await ledger.awaitInFlight();
-    });
+      test('non-invalidating round trips touch zero hooks', () async {
+        final h = _Harness();
+        final events = <String>[];
+        final ledger = h.ledger(
+          invalidationWindow: (
+            open: () => events.add('open'),
+            close: () => events.add('close'),
+          ),
+        );
+        final future = ledger.roundTrip<void>(
+          const _Ping(13),
+          cancelScope: true,
+          apply: (_) {},
+        );
+        h.waiters.single.complete(const _Ok(13));
+        await future;
+        expect(events, isEmpty);
+      });
 
-    test('apply 抛出路由用户面、settled 仍完结', () async {
-      final h = _Harness();
-      final ledger = h.ledger();
-      final future = ledger.roundTrip<void>(
-        const _Ping(8),
-        cancelScope: false,
-        apply: (_) => throw StateError('dusb：apply 抛出（测试剧本）'),
+      test(
+        'default no-op window pair: an invalidating round trip without hooks also zero crashes',
+        () async {
+          final h = _Harness();
+          final ledger = h
+              .ledger(); // No invalidationWindow: the default is a no-op pair.
+          final future = ledger.roundTrip<int>(
+            const _Ping(14),
+            cancelScope: false,
+            invalidating: true,
+            apply: (reply) => (reply as _Ok).tag,
+          );
+          h.waiters.single.complete(const _Ok(14));
+          expect(await future, 14);
+          await ledger.awaitInFlight();
+        },
       );
-      h.waiters.single.complete(const _Ok(8));
-      await expectLater(future, throwsStateError);
-      await ledger.awaitInFlight();
-    });
-
-    test('swept + 通道失败：用户面维持 Cancelled（先成立者胜）、settled 完结', () async {
-      final h = _Harness();
-      final ledger = h.ledger();
-      final future = ledger.roundTrip<void>(
-        const _Ping(9),
-        cancelScope: true,
-        apply: (_) {},
-      );
-      ledger.sweepCancelScope();
-      h.waiters.single.completeError(StateError('dusb：通道失败（测试剧本）'));
-      await expectLater(future, throwsA(_cancelledMatcher()));
-      await ledger.awaitInFlight();
-    });
-  });
-
-  group('0172 flight 账本：invalidation 窗口开合次序与两分支必合', () {
-    test('成功分支：发送同步段开窗、apply 后合窗（深审补丁 a 统一位）', () async {
-      final h = _Harness();
-      final events = <String>[];
-      final ledger = h.ledger(
-        invalidationWindow: (
-          open: () => events.add('open'),
-          close: () => events.add('close'),
-        ),
-      );
-      final future = ledger.roundTrip<void>(
-        const _Ping(10),
-        cancelScope: true,
-        invalidating: true,
-        apply: (_) => events.add('apply'),
-      );
-      // The window opens in the synchronous send section (before the channel Future exists), so the busy-gate guard takes effect immediately.
-      expect(events, ['open']);
-      h.waiters.single.complete(const _Ok(10));
-      await future;
-      expect(events, ['open', 'apply', 'close']);
-    });
-
-    test('失败分支：onError 合窗必达（合窗先于用户面错误投递）', () async {
-      final h = _Harness();
-      final events = <String>[];
-      final ledger = h.ledger(
-        invalidationWindow: (
-          open: () => events.add('open'),
-          close: () => events.add('close'),
-        ),
-      );
-      final future = ledger.roundTrip<void>(
-        const _Ping(11),
-        cancelScope: false,
-        invalidating: true,
-        apply: (_) => fail('失败分支 apply 不可达'),
-      );
-      expect(events, ['open']);
-      h.waiters.single.completeError(StateError('dusb：通道失败（测试剧本）'));
-      await expectLater(future, throwsStateError);
-      expect(events, ['open', 'close']);
-    });
-
-    test('swept 迟到应用分支：lateSideEffects 后合窗必达（0125 批后追记语义）', () async {
-      final h = _Harness();
-      final events = <String>[];
-      final ledger = h.ledger(
-        invalidationWindow: (
-          open: () => events.add('open'),
-          close: () => events.add('close'),
-        ),
-      );
-      final future = ledger.roundTrip<void>(
-        const _Ping(12),
-        cancelScope: true,
-        invalidating: true,
-        apply: (_) => fail('swept 后 apply 不可达'),
-        lateSideEffects: (_) => events.add('late'),
-      );
-      ledger.sweepCancelScope();
-      await expectLater(future, throwsA(_cancelledMatcher()));
-      h.waiters.single.complete(const _Ok(12));
-      await ledger.awaitInFlight();
-      expect(events, ['open', 'late', 'close']);
-    });
-
-    test('非 invalidating 往返零触钩子', () async {
-      final h = _Harness();
-      final events = <String>[];
-      final ledger = h.ledger(
-        invalidationWindow: (
-          open: () => events.add('open'),
-          close: () => events.add('close'),
-        ),
-      );
-      final future = ledger.roundTrip<void>(
-        const _Ping(13),
-        cancelScope: true,
-        apply: (_) {},
-      );
-      h.waiters.single.complete(const _Ok(13));
-      await future;
-      expect(events, isEmpty);
-    });
-
-    test('缺省 no-op 窗口对：invalidating 往返无钩子亦零崩溃', () async {
-      final h = _Harness();
-      final ledger = h
-          .ledger(); // No invalidationWindow: the default is a no-op pair.
-      final future = ledger.roundTrip<int>(
-        const _Ping(14),
-        cancelScope: false,
-        invalidating: true,
-        apply: (reply) => (reply as _Ok).tag,
-      );
-      h.waiters.single.complete(const _Ok(14));
-      expect(await future, 14);
-      await ledger.awaitInFlight();
-    });
-  });
+    },
+  );
 }

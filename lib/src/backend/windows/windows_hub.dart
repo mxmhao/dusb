@@ -343,20 +343,23 @@ HubConnection openParentHubConnection(int devinst) {
   try {
     if (cmGetParent(parent, devinst, 0) != crSuccess) {
       throw UsbDisconnectedException(
-        'dusb：设备 devnode 已不在（CM_Get_Parent 失败）——'
-        '快照与查询之间已拔出或重枚举',
+        'dusb: device devnode already gone (CM_Get_Parent failed) — '
+        'unplugged or re-enumerated between snapshot and query',
       );
     }
     final hubPath = _hubInterfacePathFor(parent.value);
     if (hubPath == null) {
-      throw UsbDisconnectedException('dusb：父 hub 设备接口路径不可得——设备已拔出或 hub 栈异常');
+      throw UsbDisconnectedException(
+        'dusb: parent hub device interface path unavailable — device unplugged, or the hub stack is abnormal',
+      );
     }
     final port = devnodeUint32Property(devinst, devpropKeyDeviceAddress);
     final conn = HubConnection.open(hubPath, port ?? 0);
     if (conn == null) {
       throw UsbDisconnectedException(
-        'dusb：父 hub 打开失败（GetLastError ${HubConnection.lastOpenError}）'
-        '——设备已拔出或权限不足',
+        'dusb: parent hub open failed (GetLastError '
+        '${HubConnection.lastOpenError}) — device unplugged, or permission '
+        'denied',
       );
     }
     return conn;

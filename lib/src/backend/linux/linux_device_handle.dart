@@ -75,9 +75,9 @@ Uint8List configurationDescriptorFromBlob(Uint8List blob, int index) {
   for (var i = 0; ; i++) {
     if (offset >= blob.length) {
       throw FormatException(
-        'blob 配置数不足：请求 index $index，'
-        '${i == 0 ? 'blob 无任何配置段' : 'blob 仅含 $i 个配置段'}'
-        '（blob ${blob.length} 字节）',
+        'blob has fewer configurations than requested: index $index, '
+        '${i == 0 ? 'the blob has no configuration segments' : 'the blob has only $i configuration segment(s)'}'
+        ' (blob is ${blob.length} bytes)',
       );
     }
     if (i == index) {
@@ -93,15 +93,16 @@ Uint8List configurationDescriptorFromBlob(Uint8List blob, int index) {
     // Skip segment i: needs a 9-byte header and wTotalLength ≥ 9.
     if (blob.length - offset < 9) {
       throw FormatException(
-        'blob 第 $i 段配置头截断（偏移 $offset 剩 ${blob.length - offset} '
-        '字节 < 9），无法推进到 index $index',
+        'blob segment $i configuration header truncated '
+        '(offset $offset, ${blob.length - offset} bytes left < 9); '
+        'cannot advance to index $index',
       );
     }
     final total = totalAt(offset);
     if (total < 9) {
       throw FormatException(
-        'blob 第 $i 段 wTotalLength $total 非法（< 9），无法推进到 '
-        'index $index',
+        'blob segment $i has an illegal wTotalLength $total (< 9); '
+        'cannot advance to index $index',
       );
     }
     offset += total;
@@ -161,11 +162,11 @@ class LinuxDeviceHandle implements BackendDeviceHandle {
     if (addr == nullptr) {
       final errno = currentErrno();
       final cause = errno == enomem
-          ? '内核 usbfs 共享内存限额（usbfs_memory_mb，默认 16MB）已满'
+          ? 'the kernel usbfs shared-memory cap (usbfs_memory_mb, 16MB by default) is exhausted'
           : 'errno $errno';
       throw UsbUnknownException(
-        'dusb：mmap DMA 区分配失败（$length 字节，$cause）；'
-        'isZeroCopy 语义下不静默降级 malloc（buffers §6.2）',
+        'dusb: mmap DMA region allocation failed ($length bytes, $cause); '
+        'with isZeroCopy semantics there is no silent malloc fallback',
         osErrorCode: errno,
       );
     }
@@ -234,7 +235,7 @@ class LinuxDeviceHandle implements BackendDeviceHandle {
 
   void _guardDisposed() {
     if (_disposed) {
-      throw StateError('dusb：句柄已关闭（Linux 后端）');
+      throw StateError('dusb: handle already closed (Linux backend)');
     }
   }
 
@@ -243,8 +244,7 @@ class LinuxDeviceHandle implements BackendDeviceHandle {
   void _guardInvalidated() {
     if (_invalidated || _invalidationInFlight) {
       throw const UsbHandleInvalidatedException(
-        'dusb：句柄已因 reset/setConfiguration 废 IO（Linux 后端，'
-        'async-semantics §6.6/§6.8，0072）',
+        'dusb: handle IO invalidated by reset/setConfiguration (Linux backend)',
       );
     }
   }
@@ -575,8 +575,8 @@ class LinuxDeviceHandle implements BackendDeviceHandle {
     // table here and is arbitrated kernel-side by -EBUSY too.
     if (_claims.isNotEmpty) {
       throw UsbBusyException(
-        'dusb：setConfiguration 前置违反——本句柄已 claim '
-        '${_claims.length} 个接口（async-semantics §6.8，0073-C1）',
+        'dusb: setConfiguration precondition violated — this handle already '
+        'claims ${_claims.length} interface(s)',
       );
     }
     return _flightLedger.roundTrip<void>(
@@ -648,8 +648,8 @@ class LinuxDeviceHandle implements BackendDeviceHandle {
     _backend.finalizeControl(
       (handle) => identical(handle, this),
       UsbTransferInvalidatedException(
-        'dusb：在飞控制传输因 reset/setConfiguration 生效终结'
-        '（Linux 后端，async-semantics §6.6/§6.8，0072）',
+        'dusb: in-flight control transfer finalized by reset/setConfiguration '
+        'taking effect (Linux backend)',
       ),
     );
   }
@@ -666,8 +666,8 @@ class LinuxDeviceHandle implements BackendDeviceHandle {
     // as idempotent success; the library uniformly reports Busy).
     if (_claims.any((c) => c.interfaceNumber == interfaceNumber)) {
       throw UsbBusyException(
-        'dusb：接口 $interfaceNumber 已被本句柄 claim（Linux 后端自持查重）'
-        '——重新 claim 须先 release',
+        'dusb: interface $interfaceNumber is already claimed by this handle '
+        '(Linux backend self-claim check) — release it before claiming again',
       );
     }
     // The FFI half runs helper-side; this layer only guards and applies.
@@ -737,8 +737,8 @@ class LinuxDeviceHandle implements BackendDeviceHandle {
     _backend.finalizeControl(
       (handle) => identical(handle, this),
       UsbTransferCancelledException(
-        'dusb：句柄 close 收尾——在飞控制传输以 Cancelled 终结'
-        '（async-semantics §8.2）',
+        'dusb: handle close teardown — in-flight control transfers finalize '
+        'as Cancelled (Linux backend)',
       ),
     );
     // Unregister from the pump before close (guards fd-number reuse — the
@@ -802,7 +802,9 @@ class LinuxInterfaceHandle implements BackendInterfaceHandle {
 
   void _guardReleased() {
     if (_released) {
-      throw StateError('dusb：接口 $interfaceNumber 已归还（Linux 后端）');
+      throw StateError(
+        'dusb: interface $interfaceNumber already released (Linux backend)',
+      );
     }
   }
 
@@ -816,7 +818,9 @@ class LinuxInterfaceHandle implements BackendInterfaceHandle {
     // trip; covered by the close-time cancel sweep).
     final out = await _owner._controlIn(0x81, 10, 0, interfaceNumber, 1, null);
     if (out.isEmpty) {
-      throw UsbUnknownException('dusb：GET_INTERFACE(接口 $interfaceNumber) 零长返回');
+      throw UsbUnknownException(
+        'dusb: GET_INTERFACE(interface $interfaceNumber) returned zero length',
+      );
     }
     return out[0];
   }

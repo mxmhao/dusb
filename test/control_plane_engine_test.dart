@@ -73,7 +73,9 @@ final class _FakeFace implements ControlHelperFace<_Call, _Result> {
   @override
   bool get isReady {
     if (throwInIsReady) {
-      throw StateError('dusb：控制面 helper 冲刷路径意外抛（测试剧本）');
+      throw StateError(
+        'dusb: control-plane helper flush path threw unexpectedly (test script)',
+      );
     }
     return _ready.isCompleted;
   }
@@ -90,7 +92,7 @@ final class _FakeFace implements ControlHelperFace<_Call, _Result> {
   void send(int seq, _Call call) {
     _sendCount++;
     if (throwOnSendCount > 0 && _sendCount == throwOnSendCount) {
-      throw StateError('dusb：控制面 helper 发送失败（测试剧本）');
+      throw StateError('dusb: control-plane helper send failed (test script)');
     }
     sent.add((seq, call));
     if (autoReply) {
@@ -127,13 +129,17 @@ final class _Harness {
   ) {
     if (throwNextSpawn) {
       throwNextSpawn = false;
-      throw StateError('dusb：控制面 helper 孵化同步抛（测试剧本）');
+      throw StateError(
+        'dusb: control-plane helper spawn threw synchronously (test script)',
+      );
     }
     final helper = _FakeFace(onResult, debugName);
     helpers.add(helper);
     if (failNext) {
       failNext = false;
-      helper.markFailed(StateError('dusb：控制面 helper 孵化失败（测试剧本）'));
+      helper.markFailed(
+        StateError('dusb: control-plane helper spawn failed (test script)'),
+      );
     }
     return helper;
   }
@@ -171,62 +177,91 @@ void main() {
     harness = _Harness();
   });
 
-  test('归零逐出（onIdle）：在飞不触发、双空即触发、失败墓碑不触发', () async {
-    var idleCount = 0;
-    final queue = harness.queue(onIdle: () => idleCount++);
-    final pending = queue.call(const _Ping(1));
-    final helper = harness.helpers.single;
-    helper.autoReply =
-        false; // Manual gate: onIdle must stay silent while a call is in flight.
-    helper.markReady();
-    await Future<void>.delayed(
-      Duration.zero,
-    ); // Let the ready callback flush (already sent, in flight).
-    expect(helper.sent, hasLength(1), reason: '已发在途（outbox 已冲刷）');
-    expect(idleCount, 0, reason: '在飞未归零——逐出钩子不触发');
+  test(
+    'zero-drain eviction (onIdle): no trigger while in flight, trigger on both-empty, failure tombstone does not trigger',
+    () async {
+      var idleCount = 0;
+      final queue = harness.queue(onIdle: () => idleCount++);
+      final pending = queue.call(const _Ping(1));
+      final helper = harness.helpers.single;
+      helper.autoReply =
+          false; // Manual gate: onIdle must stay silent while a call is in flight.
+      helper.markReady();
+      await Future<void>.delayed(
+        Duration.zero,
+      ); // Let the ready callback flush (already sent, in flight).
+      expect(
+        helper.sent,
+        hasLength(1),
+        reason: 'sent and on its way (outbox flushed)',
+      );
+      expect(
+        idleCount,
+        0,
+        reason:
+            'in-flight count not at zero — the eviction hook does not trigger',
+      );
 
-    helper.reply(helper.sent.single.$1);
-    await pending;
-    expect(idleCount, 1, reason: '在飞/排队双空——归零同步触发逐出钩子');
-  });
+      helper.reply(helper.sent.single.$1);
+      await pending;
+      expect(
+        idleCount,
+        1,
+        reason:
+            'in-flight/queued both empty — zero drain triggers the eviction hook synchronously',
+      );
+    },
+  );
 
-  test('归零熄火与重生：stop 落地 + 新代 helper；FIFO 发送序保全', () async {
-    final queue = harness.queue();
-    final p1 = queue.call(const _Ping(1));
-    final h1 = harness.helpers.single;
-    h1.markReady();
-    await p1;
-    expect(h1.stopCount, 1, reason: '归零熄火——stop 已发');
-    expect(queue.helper, isNull, reason: '熄火即出槽');
+  test(
+    'zero-drain shutdown and respawn: stop lands + a new-generation helper; FIFO send order preserved',
+    () async {
+      final queue = harness.queue();
+      final p1 = queue.call(const _Ping(1));
+      final h1 = harness.helpers.single;
+      h1.markReady();
+      await p1;
+      expect(h1.stopCount, 1, reason: 'zero-drain shutdown — stop sent');
+      expect(queue.helper, isNull, reason: 'shutdown evicts from the slot');
 
-    // The next touch respawns: a new-generation helper, and the outbox flushes in call order.
-    final pending = [
-      queue.call(const _Ping(2)),
-      queue.call(const _Ping(3)),
-      queue.call(const _Ping(4)),
-    ];
-    final h2 = harness.helpers.last;
-    expect(h2, isNot(same(h1)), reason: '重生 = 新代成员');
-    expect(h2.debugName, 'dusb-engine-test', reason: 'debugName 随队列透传 spawner');
-    h2.markReady();
-    await Future.wait(pending);
-    expect(h2.sent.map((e) => (e.$2 as _Ping).tag), [
-      2,
-      3,
-      4,
-    ], reason: 'outbox 按调用序冲刷（调用序 = 发送序 = helper FIFO 序）');
-    expect(h2.stopCount, 1, reason: '再次归零熄火');
-    expect((await pending[1] as _Ok).tag, 3, reason: 'seq 对账——响应归位各请求');
-  });
+      // The next touch respawns: a new-generation helper, and the outbox flushes in call order.
+      final pending = [
+        queue.call(const _Ping(2)),
+        queue.call(const _Ping(3)),
+        queue.call(const _Ping(4)),
+      ];
+      final h2 = harness.helpers.last;
+      expect(h2, isNot(same(h1)), reason: 'respawn = a new-generation member');
+      expect(
+        h2.debugName,
+        'dusb-engine-test',
+        reason: 'debugName passes from the queue through to the spawner',
+      );
+      h2.markReady();
+      await Future.wait(pending);
+      expect(
+        h2.sent.map((e) => (e.$2 as _Ping).tag),
+        [2, 3, 4],
+        reason:
+            'the outbox flushes in call order (call order = send order = helper FIFO order)',
+      );
+      expect(h2.stopCount, 1, reason: 'zero-drain shutdown again');
+      expect(
+        (await pending[1] as _Ok).tag,
+        3,
+        reason: 'seq reconciliation — each reply lands on its own request',
+      );
+    },
+  );
 
-  test('notExecuted 双分支：排队未发 true / 已发在途 false（0117 收尸判据）', () async {
+  test('notExecuted branches: queued-never-sent true / sent-in-flight false', () async {
     // Branch one: queued and never sent (before the handshake) — the helper never saw the request.
     final queuedQueue = harness.queue();
     final queued = queuedQueue.call(const _Ping(1));
     expect(
       harness.helpers.single.isReady,
       isFalse,
-      reason: '前置：未就绪 → 请求在 outbox',
+      reason: 'precondition: not ready → the request sits in the outbox',
     );
     queuedQueue.dispose();
     final rQueued = await queued;
@@ -234,12 +269,13 @@ void main() {
     expect(
       (rQueued as _Failed).notExecuted,
       isTrue,
-      reason: '排队未发——让渡资源归调用方收尸',
+      reason: 'queued and never sent — the caller reaps the yielded resources',
     );
     expect(
       rQueued.message,
-      'dusb：控制面 helper 已拆除（resetBackend），排队请求未发',
-      reason: 'dispose 排队分支文案（零行为变化钉）',
+      'dusb: control-plane helper torn down (resetBackend); queued requests never sent',
+      reason:
+          'dispose queued-branch message (pinned verbatim, zero behavior change)',
     );
 
     // Branch two: sent and in flight — the stop command is FIFO-behind it, so the helper still executes it.
@@ -257,120 +293,162 @@ void main() {
     expect(
       (rInflight as _Failed).notExecuted,
       isFalse,
-      reason: '已发在途——helper FIFO 在 stop 前仍执行，调用方不得二次释放',
+      reason:
+          'sent and in flight — the helper FIFO still executes it before stop, so the caller must not double-release',
     );
     expect(
       rInflight.message,
-      'dusb：控制面 helper 已拆除（resetBackend）',
-      reason: 'dispose 在途分支文案（零行为变化钉）',
+      'dusb: control-plane helper torn down (resetBackend)',
+      reason:
+          'dispose in-flight-branch message (pinned verbatim, zero behavior change)',
     );
-    expect(helper.stopCount, 1, reason: '强拆熄火——stop 入队尾');
-  });
-
-  test('失败工厂两形态：拆除后 / 孵化失败后新请求的通道死亡文案', () async {
-    // Shape one: a new request after dispose.
-    final disposedQueue = harness.queue();
-    disposedQueue.dispose();
-    final rDisposed = await disposedQueue.call(const _Ping(1));
-    expect(rDisposed, isA<_Failed>());
     expect(
-      (rDisposed as _Failed).message,
-      'dusb：控制面 helper 已拆除（resetBackend 路径），请求不可发',
-      reason: '_channelDeadFailure 拆除形态文案（零行为变化钉）',
-    );
-    expect((rDisposed).notExecuted, isTrue);
-
-    // Shape two: a new request after a spawn failure (while the failure tombstone stays).
-    harness.failNext = true;
-    final failedQueue = harness.queue();
-    await failedQueue.call(
-      const _Ping(2),
-    ); // Triggers _failAll (covered by the next test).
-    final rFailed = await failedQueue.call(const _Ping(3));
-    expect(rFailed, isA<_Failed>());
-    expect(
-      (rFailed as _Failed).message,
-      'dusb：控制面 helper 孵化失败，请求不可发（资源枯竭级灾难面）',
-      reason: '_channelDeadFailure 失败形态文案（零行为变化钉）',
-    );
-    expect(rFailed.notExecuted, isTrue);
-
-    // The failure factory is the only construction path: every failure in this group goes through it (call-ledger cross-check).
-    expect(
-      harness.failures,
-      contains(
-        predicate<(String, bool)>(
-          (f) => f.$2 && f.$1.contains('请求不可发'),
-          'notExecuted: true 经工厂携带',
-        ),
-      ),
+      helper.stopCount,
+      1,
+      reason: 'forced-teardown shutdown — stop enqueued at the tail',
     );
   });
 
-  test('孵化失败 _failAll：排队 + 在飞全量终结、熄火兜底、墓碑不逐出', () async {
-    var idleCount = 0;
-    final queue = harness.queue(onIdle: () => idleCount++);
-    harness.failNext = true;
-    final pending = [
-      queue.call(
-        const _Ping(1),
-      ), // Queued leg (ready failed, so the flush never happens).
-      queue.call(const _Ping(2)),
-    ];
-    final helper = harness.helpers.single;
-    // Note: the fake's synchronous markFailed flips isReady immediately, so
-    // the outbox flushes into the fake before the _failAll microtask (a real
-    // helper's spawn failure arrives asynchronously, without this overlap
-    // window). We assert only that everything fails; sent is not asserted.
-    final results = await Future.wait(pending);
-    for (final r in results) {
-      expect(r, isA<_Failed>());
-      expect((r as _Failed).notExecuted, isTrue, reason: 'helper 未存活 → 一律未执行');
+  test(
+    'failure factory, two shapes: the channel-dead message for new requests after teardown / after spawn failure',
+    () async {
+      // Shape one: a new request after dispose.
+      final disposedQueue = harness.queue();
+      disposedQueue.dispose();
+      final rDisposed = await disposedQueue.call(const _Ping(1));
+      expect(rDisposed, isA<_Failed>());
       expect(
-        r.message,
-        'dusb：控制面 helper 孵化失败：Bad state: dusb：控制面 helper 孵化失败（测试剧本）',
-        reason: '_failAll 文案（error 内联——零行为变化钉）',
+        (rDisposed as _Failed).message,
+        'dusb: control-plane helper torn down (resetBackend path); the request cannot be sent',
+        reason:
+            '_channelDeadFailure teardown-shape message (pinned verbatim, zero behavior change)',
       );
-    }
-    expect(helper.stopCount, 1, reason: 'shutdownNow 兜底熄火（计数不逐一回滚）');
-    expect(idleCount, 0, reason: '失败墓碑不逐出（onIdle 守卫 !failed）');
-    expect(queue.helper, isNull, reason: '强拆出槽');
-  });
+      expect((rDisposed).notExecuted, isTrue);
+
+      // Shape two: a new request after a spawn failure (while the failure tombstone stays).
+      harness.failNext = true;
+      final failedQueue = harness.queue();
+      await failedQueue.call(
+        const _Ping(2),
+      ); // Triggers _failAll (covered by the next test).
+      final rFailed = await failedQueue.call(const _Ping(3));
+      expect(rFailed, isA<_Failed>());
+      expect(
+        (rFailed as _Failed).message,
+        'dusb: control-plane helper spawn failed; the request cannot be sent (resource-exhaustion disaster face)',
+        reason:
+            '_channelDeadFailure failure-shape message (pinned verbatim, zero behavior change)',
+      );
+      expect(rFailed.notExecuted, isTrue);
+
+      // The failure factory is the only construction path: every failure in this group goes through it (call-ledger cross-check).
+      expect(
+        harness.failures,
+        contains(
+          predicate<(String, bool)>(
+            (f) => f.$2 && f.$1.contains('cannot be sent'),
+            'notExecuted: true carried through the factory',
+          ),
+        ),
+      );
+    },
+  );
+
+  test(
+    'spawn failure _failAll: queued + in-flight all settled, shutdown fallback, tombstone does not evict',
+    () async {
+      var idleCount = 0;
+      final queue = harness.queue(onIdle: () => idleCount++);
+      harness.failNext = true;
+      final pending = [
+        queue.call(
+          const _Ping(1),
+        ), // Queued leg (ready failed, so the flush never happens).
+        queue.call(const _Ping(2)),
+      ];
+      final helper = harness.helpers.single;
+      // Note: the fake's synchronous markFailed flips isReady immediately, so
+      // the outbox flushes into the fake before the _failAll microtask (a real
+      // helper's spawn failure arrives asynchronously, without this overlap
+      // window). We assert only that everything fails; sent is not asserted.
+      final results = await Future.wait(pending);
+      for (final r in results) {
+        expect(r, isA<_Failed>());
+        expect(
+          (r as _Failed).notExecuted,
+          isTrue,
+          reason: 'helper never alive → never executed',
+        );
+        expect(
+          r.message,
+          'dusb: control-plane helper spawn failed: Bad state: dusb: control-plane helper spawn failed (test script)',
+          reason:
+              '_failAll message (error inlined — pinned verbatim, zero behavior change)',
+        );
+      }
+      expect(
+        helper.stopCount,
+        1,
+        reason:
+            'shutdownNow fallback shutdown (counts not rolled back one by one)',
+      );
+      expect(
+        idleCount,
+        0,
+        reason:
+            'the failure tombstone does not evict (onIdle guards on !failed)',
+      );
+      expect(
+        queue.helper,
+        isNull,
+        reason: 'forced teardown evicts from the slot',
+      );
+    },
+  );
 
   // ----- Hardening: synchronous throws on the forward path, then-chain fallbacks, completion-count gating -----
 
-  test('同步抛 spawner：失败载体化不楔队列、后续 call() 短路（#45a）', () async {
-    harness.throwNextSpawn = true;
-    final queue = harness.queue();
-    // Old-code red face: the StateError escaped call() synchronously, wedging
-    // the spawn count with no instance and leaving _failed unset, so every
-    // later call() took the same throwing path.
-    final r1 = await queue.call(const _Ping(1));
-    expect(r1, isA<_Failed>());
-    expect(
-      (r1 as _Failed).notExecuted,
-      isTrue,
-      reason: 'helper 未存活 → 一律未执行（让渡资源归调用方收尸）',
-    );
-    expect(
-      r1.message,
-      'dusb：控制面 helper 孵化失败：Bad state: dusb：控制面 helper 孵化同步抛（测试剧本）',
-      reason: '_failAll 同款载体（error 内联）',
-    );
-    expect(harness.helpers, isEmpty, reason: 'spawner 同步抛 → 无 helper 对象');
-    // Later touches short-circuit as channel-dead (no rethrow path, no respawn).
-    final r2 = await queue.call(const _Ping(2));
-    expect(r2, isA<_Failed>());
-    expect(
-      (r2 as _Failed).message,
-      'dusb：控制面 helper 孵化失败，请求不可发（资源枯竭级灾难面）',
-      reason: '失败墓碑驻留期的后续触达（零行为变化钉——与异步孵化失败同形态）',
-    );
-    expect(r2.notExecuted, isTrue);
-  });
+  test(
+    'synchronously throwing spawner: the failure is carried as payload, the queue is not wedged, later call() short-circuits',
+    () async {
+      harness.throwNextSpawn = true;
+      final queue = harness.queue();
+      // Old-code red face: the StateError escaped call() synchronously, wedging
+      // the spawn count with no instance and leaving _failed unset, so every
+      // later call() took the same throwing path.
+      final r1 = await queue.call(const _Ping(1));
+      expect(r1, isA<_Failed>());
+      expect(
+        (r1 as _Failed).notExecuted,
+        isTrue,
+        reason:
+            'helper never alive → never executed (the caller reaps the yielded resources)',
+      );
+      expect(
+        r1.message,
+        'dusb: control-plane helper spawn failed: Bad state: dusb: control-plane helper spawn threw synchronously (test script)',
+        reason: 'the same _failAll carrier (error inlined)',
+      );
+      expect(
+        harness.helpers,
+        isEmpty,
+        reason: 'spawner throws synchronously → no helper object',
+      );
+      // Later touches short-circuit as channel-dead (no rethrow path, no respawn).
+      final r2 = await queue.call(const _Ping(2));
+      expect(r2, isA<_Failed>());
+      expect(
+        (r2 as _Failed).message,
+        'dusb: control-plane helper spawn failed; the request cannot be sent (resource-exhaustion disaster face)',
+        reason:
+            'later touches while the failure tombstone stays (pinned verbatim, zero behavior change — same shape as async spawn failure)',
+      );
+      expect(r2.notExecuted, isTrue);
+    },
+  );
 
-  test('send 同步抛（就绪冲刷 drain 段）：未发余量 notExecuted:true 终结、'
-      '已发照旧、helper 留活（#45b）', () async {
+  test('send throws synchronously (ready-flush drain section): the unsent remainder settles with notExecuted:true,'
+      ' the sent one unaffected, the helper stays alive', () async {
     final queue = harness.queue();
     final p1 = queue.call(const _Ping(1));
     final helper = harness.helpers.single;
@@ -378,7 +456,11 @@ void main() {
     helper.throwOnSendCount =
         2; // The 2nd send in the flush throws (the 1st is already accepted and in flight).
     final p2 = queue.call(const _Ping(2));
-    expect(helper.sent, isEmpty, reason: '前置：未就绪 → 双请求在 outbox');
+    expect(
+      helper.sent,
+      isEmpty,
+      reason: 'precondition: not ready → both requests in the outbox',
+    );
     helper
         .markReady(); // ready.then flush: send#1 accepted, send#2 throws synchronously.
     final r2 = await p2;
@@ -386,125 +468,194 @@ void main() {
     expect(
       (r2 as _Failed).notExecuted,
       isTrue,
-      reason: '出队未发 → 未执行（dispose 误标 false = native 泄漏面的正钉）',
+      reason:
+          'dequeued but never sent → not executed (dispose mislabeling it false is the positive pin for the native-leak face)',
     );
     expect(
       r2.message,
-      'dusb：控制面 helper 发送失败：Bad state: dusb：控制面 helper 发送失败（测试剧本）',
-      reason: '前向失败载体（error 内联）',
+      'dusb: control-plane helper send failed: Bad state: dusb: control-plane helper send failed (test script)',
+      reason: 'forward-failure carrier (error inlined)',
     );
     // shutdownNow is forbidden here: p1's reply channel must stay alive (shutting it down would hang whoever still awaits the reply).
-    expect(helper.sent, hasLength(1), reason: 'send#1 已发在途（受理面不受牵连）');
-    expect(queue.helper, isNotNull, reason: 'helper 留活——在飞计数自然归零熄火');
-    expect(helper.stopCount, 0, reason: '未归零不熄火（不得 shutdownNow）');
+    expect(
+      helper.sent,
+      hasLength(1),
+      reason:
+          'send#1 sent and in flight (the acceptance surface is unaffected)',
+    );
+    expect(
+      queue.helper,
+      isNotNull,
+      reason:
+          'the helper stays alive — the in-flight count drains to zero naturally and shuts down',
+    );
+    expect(
+      helper.stopCount,
+      0,
+      reason: 'not drained means no shutdown (shutdownNow forbidden)',
+    );
     helper.reply(
       helper.sent.single.$1,
       _Ok(1),
     ); // The already-sent entry replies as usual.
-    expect((await p1 as _Ok).tag, 1, reason: '已发条正常完成（照旧语义）');
-    expect(helper.stopCount, 1, reason: '真归零自然熄火（恰一次）');
-    expect(queue.helper, isNull, reason: '归零出槽');
+    expect(
+      (await p1 as _Ok).tag,
+      1,
+      reason: 'the sent entry completes normally (business as usual)',
+    );
+    expect(
+      helper.stopCount,
+      1,
+      reason: 'a true zero drain shuts down naturally (exactly once)',
+    );
+    expect(queue.helper, isNull, reason: 'zero drain evicts from the slot');
     // End state: later call()s short-circuit (spawn/forward failure is final; no auto-retry).
     final r3 = await queue.call(const _Ping(3));
     expect(
       (r3 as _Failed).message,
-      'dusb：控制面 helper 孵化失败，请求不可发（资源枯竭级灾难面）',
-      reason: '_failed 墓碑短路（零行为变化钉——与孵化失败墓碑同形态）',
-    );
-  });
-
-  test('活代际重复回 seq：计数不双扣——在飞期不过早熄火（#47）', () async {
-    final queue = harness.queue();
-    final p1 = queue.call(const _Ping(1));
-    final helper = harness.helpers.single;
-    helper.autoReply = false;
-    helper.markReady();
-    await Future<void>.delayed(Duration.zero);
-    final p2 = queue.call(
-      const _Ping(2),
-    ); // Already ready: flushed and sent synchronously.
-    final seq1 = helper.sent[0].$1;
-    final seq2 = helper.sent[1].$1;
-    helper.reply(seq1, _Ok(1));
-    helper.reply(
-      seq1,
-      _Ok(1),
-    ); // Duplicate completion for the same seq (missing reconciliation).
-    // Old-code red face: a null completer still released, double-decrementing
-    // to zero and shutting down early (stop plus slot eviction killed p2's
-    // reply channel, hanging the in-flight request).
-    expect(queue.helper, isNotNull, reason: 'p2 在飞期不得过早熄火出槽');
-    expect(helper.stopCount, 0, reason: '计数不双扣——真归零前不熄火');
-    helper.reply(seq2, _Ok(2));
-    expect((await p1 as _Ok).tag, 1);
-    expect((await p2 as _Ok).tag, 2, reason: '在飞条照旧完成（挂死面的正钉）');
-    expect(helper.stopCount, 1, reason: '真归零熄火（恰一次）');
-    expect(queue.helper, isNull);
-  });
-
-  test('死代际迟到重复回 seq：onIdle 不误触（#47）', () async {
-    var idleCount = 0;
-    final queue = harness.queue(onIdle: () => idleCount++);
-    final p1 = queue.call(const _Ping(1));
-    final helper = harness.helpers.single;
-    helper.autoReply = false;
-    helper.markReady();
-    await Future<void>.delayed(Duration.zero);
-    final seq1 = helper.sent.single.$1;
-    helper.reply(seq1); // Normal drain: shutdown + eviction (exactly once).
-    await p1;
-    expect(idleCount, 1);
-    helper.reply(
-      seq1,
-    ); // Late duplicate for a dead generation — old-code red face: a second onIdle (a phantom eviction event).
-    expect(idleCount, 1, reason: '对账缺失整段静默——onIdle 不误触');
-    expect(helper.stopCount, 1, reason: '不二次熄火');
-  });
-
-  test('dispose 后迟到 ready-error：_failAll 幂等无重入（#46b）', () async {
-    final queue = harness.queue();
-    final p1 = queue.call(const _Ping(1));
-    final helper =
-        harness.helpers.single; // Not ready yet (the late-error window).
-    queue.dispose();
-    final r1 = await p1;
-    expect((r1 as _Failed).notExecuted, isTrue, reason: '排队未发（既有钉面）');
-    final failuresBefore = harness.failures.length;
-    helper.markFailed(StateError('迟到 ready-error（测试剧本）'));
-    await Future<void>.delayed(
-      Duration.zero,
-    ); // Let the ready.then onError microtask land.
-    expect(
-      harness.failures.length,
-      failuresBefore,
+      'dusb: control-plane helper spawn failed; the request cannot be sent (resource-exhaustion disaster face)',
       reason:
-          '幂等守卫——重入不产新失败载体（旧码外部无害的卫生钉；'
-          '#45b 世界里二次 shutdownNow 会熄掉留活 helper）',
-    );
-    expect(helper.stopCount, 1, reason: '不二次强拆');
-    final r2 = await queue.call(const _Ping(2));
-    expect(
-      (r2 as _Failed).message,
-      'dusb：控制面 helper 已拆除（resetBackend 路径），请求不可发',
-      reason: '维持拆除态（重入不得改写通道死亡形态）',
+          '_failed tombstone short-circuit (pinned verbatim, zero behavior change — same shape as the spawn-failure tombstone)',
     );
   });
 
-  test('就绪冲刷路径自身意外抛：then 链兜底入失败载体（#46a）', () async {
-    final queue = harness.queue();
-    final p1 = queue.call(const _Ping(1));
-    final helper = harness.helpers.single;
-    // An unexpected throw in the flush path outside send (a send throw is already contained): reading isReady throws.
-    helper.throwInIsReady = true;
-    helper.markReady();
-    // Old-code red face: the Future returned by then was dropped, producing an unhandled async error (and a hung request).
-    final r1 = await p1;
-    expect(r1, isA<_Failed>());
-    expect((r1 as _Failed).notExecuted, isTrue, reason: '未达 helper → 未执行');
-    expect(
-      r1.message,
-      'dusb：控制面 helper 孵化失败：Bad state: dusb：控制面 helper 冲刷路径意外抛（测试剧本）',
-      reason: 'then 链兜底经 _failAll 入载体（error 内联）',
-    );
-  });
+  test(
+    'duplicate reply seq on a live generation: the count is not double-decremented — no premature shutdown while in flight',
+    () async {
+      final queue = harness.queue();
+      final p1 = queue.call(const _Ping(1));
+      final helper = harness.helpers.single;
+      helper.autoReply = false;
+      helper.markReady();
+      await Future<void>.delayed(Duration.zero);
+      final p2 = queue.call(
+        const _Ping(2),
+      ); // Already ready: flushed and sent synchronously.
+      final seq1 = helper.sent[0].$1;
+      final seq2 = helper.sent[1].$1;
+      helper.reply(seq1, _Ok(1));
+      helper.reply(
+        seq1,
+        _Ok(1),
+      ); // Duplicate completion for the same seq (missing reconciliation).
+      // Old-code red face: a null completer still released, double-decrementing
+      // to zero and shutting down early (stop plus slot eviction killed p2's
+      // reply channel, hanging the in-flight request).
+      expect(
+        queue.helper,
+        isNotNull,
+        reason: 'no premature shutdown/eviction while p2 is in flight',
+      );
+      expect(
+        helper.stopCount,
+        0,
+        reason:
+            'the count is not double-decremented — no shutdown before the true zero',
+      );
+      helper.reply(seq2, _Ok(2));
+      expect((await p1 as _Ok).tag, 1);
+      expect(
+        (await p2 as _Ok).tag,
+        2,
+        reason:
+            'the in-flight entry completes as usual (the positive pin for the hang face)',
+      );
+      expect(
+        helper.stopCount,
+        1,
+        reason: 'true zero-drain shutdown (exactly once)',
+      );
+      expect(queue.helper, isNull);
+    },
+  );
+
+  test(
+    'late duplicate reply seq on a dead generation: onIdle does not misfire',
+    () async {
+      var idleCount = 0;
+      final queue = harness.queue(onIdle: () => idleCount++);
+      final p1 = queue.call(const _Ping(1));
+      final helper = harness.helpers.single;
+      helper.autoReply = false;
+      helper.markReady();
+      await Future<void>.delayed(Duration.zero);
+      final seq1 = helper.sent.single.$1;
+      helper.reply(seq1); // Normal drain: shutdown + eviction (exactly once).
+      await p1;
+      expect(idleCount, 1);
+      helper.reply(
+        seq1,
+      ); // Late duplicate for a dead generation — old-code red face: a second onIdle (a phantom eviction event).
+      expect(
+        idleCount,
+        1,
+        reason:
+            'a missing reconciliation stays entirely silent — onIdle does not misfire',
+      );
+      expect(helper.stopCount, 1, reason: 'no second shutdown');
+    },
+  );
+
+  test(
+    'late ready-error after dispose: _failAll is idempotent, no re-entry',
+    () async {
+      final queue = harness.queue();
+      final p1 = queue.call(const _Ping(1));
+      final helper =
+          harness.helpers.single; // Not ready yet (the late-error window).
+      queue.dispose();
+      final r1 = await p1;
+      expect(
+        (r1 as _Failed).notExecuted,
+        isTrue,
+        reason: 'queued and never sent (existing pinned face)',
+      );
+      final failuresBefore = harness.failures.length;
+      helper.markFailed(StateError('late ready-error (test script)'));
+      await Future<void>.delayed(
+        Duration.zero,
+      ); // Let the ready.then onError microtask land.
+      expect(
+        harness.failures.length,
+        failuresBefore,
+        reason:
+            'idempotent guard — re-entry produces no new failure carriers (a hygiene pin, externally harmless for the old code;'
+            ' a second shutdownNow would extinguish the kept-alive helper)',
+      );
+      expect(helper.stopCount, 1, reason: 'no second forced teardown');
+      final r2 = await queue.call(const _Ping(2));
+      expect(
+        (r2 as _Failed).message,
+        'dusb: control-plane helper torn down (resetBackend path); the request cannot be sent',
+        reason:
+            'the torn-down state is retained (re-entry must not rewrite the channel-dead shape)',
+      );
+    },
+  );
+
+  test(
+    'the ready-flush path itself throws unexpectedly: the then-chain fallback lands in the failure carrier',
+    () async {
+      final queue = harness.queue();
+      final p1 = queue.call(const _Ping(1));
+      final helper = harness.helpers.single;
+      // An unexpected throw in the flush path outside send (a send throw is already contained): reading isReady throws.
+      helper.throwInIsReady = true;
+      helper.markReady();
+      // Old-code red face: the Future returned by then was dropped, producing an unhandled async error (and a hung request).
+      final r1 = await p1;
+      expect(r1, isA<_Failed>());
+      expect(
+        (r1 as _Failed).notExecuted,
+        isTrue,
+        reason: 'never reached the helper → not executed',
+      );
+      expect(
+        r1.message,
+        'dusb: control-plane helper spawn failed: Bad state: dusb: control-plane helper flush path threw unexpectedly (test script)',
+        reason:
+            'the then-chain fallback lands in the carrier via _failAll (error inlined)',
+      );
+    },
+  );
 }

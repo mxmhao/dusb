@@ -15,7 +15,11 @@ import 'helpers/smoke_log.dart';
 
 void main() {
   if (!Platform.isMacOS) {
-    test('macOS 真后端冒烟（非 macOS 平台跳过）', () {}, skip: '仅 macOS');
+    test(
+      'macOS real-backend smoke (skipped on non-macOS platforms)',
+      () {},
+      skip: 'macOS only',
+    );
     return;
   }
 
@@ -23,7 +27,7 @@ void main() {
     resetBackend,
   ); // tear the real backend down so later tests can re-inject a fake.
 
-  test('真后端 listDevices()：不崩溃、快照视图 sane', () async {
+  test('real-backend listDevices(): no crash, sane snapshot view', () async {
     final devices = await listDevices();
     // Observability: the print goes into the CI log (grep 'dusb-smoke').
     printSmokeDevices('macos', devices);

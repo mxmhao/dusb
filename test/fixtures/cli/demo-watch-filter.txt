@@ -1,4 +1,4 @@
-watching ... (demo 样本，3 个事件后结束；真实模式 Ctrl-C 退出)
+watching ... (demo samples, ends after 3 events; real mode exits with Ctrl-C)
 [HH:MM:SS] + Device 003: ID 16c0:05e1 HID Gamepad  (port 20.2)
 [HH:MM:SS] - Device ---: ID 16c0:05e1 HID Gamepad  (port 20.2)
 [HH:MM:SS] + Device 003: ID 16c0:05e1 HID Gamepad  (port 20.2)

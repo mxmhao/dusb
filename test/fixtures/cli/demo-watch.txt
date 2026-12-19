@@ -1,4 +1,4 @@
-watching ... (demo 样本，3 个事件后结束；真实模式 Ctrl-C 退出)
+watching ... (demo samples, ends after 3 events; real mode exits with Ctrl-C)
 [HH:MM:SS] + Device 002: ID 0951:1666 DataTraveler 3.0  (port 20.1)
 [HH:MM:SS] - Device ---: ID 0951:1666 DataTraveler 3.0  (port 20.1)
 [HH:MM:SS] + Device 002: ID 0951:1666 DataTraveler 3.0  (port 20.1)

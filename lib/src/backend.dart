@@ -1035,8 +1035,10 @@ bool _backendStarted = false;
 set debugBackend(UsbBackend? backend) {
   if (_backendStarted) {
     throw StateError(
-      'dusb：库事件机制已惰性初始化，不得再注入后端——注入必须在'
-      '首次 API 使用前完成；换后端请先 resetBackend()（testing §2.2.2）',
+      'dusb: the library event machinery is already lazily initialized; '
+      'a backend can no longer be injected — injection must complete '
+      'before the first API use; to switch backends, call resetBackend() '
+      'first',
     );
   }
   _injectedBackend = backend;
@@ -1105,7 +1107,7 @@ UsbBackend _createPlatformBackend() {
   if (Platform.isWindows) return createWindowsBackend();
   if (Platform.isLinux || Platform.isAndroid) return createLinuxBackend();
   throw UnsupportedError(
-    'dusb 仅支持 macOS / Windows / Linux / Android（fromFd 子集）',
+    'dusb supports macOS / Windows / Linux / Android (fromFd subset) only',
   );
 }
 
@@ -1135,11 +1137,12 @@ set debugAndroidHost(bool value) {
 /// app-layer UsbManager; the library provides only the fromFd seam (the
 /// permission bridge deliberately stays in the app layer).
 String androidUnsupportedFaceMessage(String what) =>
-    'dusb：$what 在 Android 不受支持——设备发现 / 权限归应用层'
-    '（android.hardware.usb.UsbManager，fd 取自 '
-    'UsbDeviceConnection.getFileDescriptor()）；库在 Android 仅提供 '
-    'UsbDeviceHandle.openFromFd(fd) 接缝（全链示范 example/android_fromfd/，'
-    '0140）';
+    'dusb: $what is unsupported on Android — device discovery / '
+    'permissions belong to the app layer '
+    '(android.hardware.usb.UsbManager; the fd comes from '
+    'UsbDeviceConnection.getFileDescriptor()); on Android the library '
+    'provides only the UsbDeviceHandle.openFromFd(fd) seam (full-chain '
+    'demo: example/android_fromfd/)';
 
 /// The public layer's Android rejection guard: on an Android host it
 /// throws [UnsupportedError] (inside an async body → a Future error)

@@ -2,7 +2,7 @@
   "name": "golden-linux-synaptics-prometheus-fp",
   "provenance": {
     "kind": "golden",
-    "origin": "真机抓取（2026-10-27）：Synaptics Prometheus MIS Touch 指纹读取器（Full Speed，Bus 004 Dev 017）；/sys/bus/usb/devices/4-3/descriptors 快照 + sysfs 字符串缓存（键 = 描述符索引真值）；26 号票对拍副产物。病态形状：设备级 vendor-specific 类（ff/10/ff）+ 无厂商/产品字符串（iMfg=iProd=0、仅 iSerial=1）+ bulk 与 interrupt 端点混排（bInterval=4 形态）——22 号票传输层真机载体同款",
+    "origin": "Captured from a real device (2026-10-27): Synaptics Prometheus MIS Touch fingerprint reader (Full Speed, Bus 004 Dev 017); /sys/bus/usb/devices/4-3/descriptors snapshot + sysfs string cache (keys = true descriptor indexes); parity-batch byproduct. Notable shape: device-level vendor-specific class (ff/10/ff) + no manufacturer/product strings (iMfg=iProd=0, only iSerial=1) + mixed bulk and interrupt endpoints (bInterval=4 pattern); also used as a transfer-layer real-device carrier",
     "vid": "06cb",
     "pid": "00bd",
     "platform": "linux"

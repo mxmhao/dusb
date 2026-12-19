@@ -25,13 +25,16 @@ void main() {
     // default-on (a defaultValue route would silently break '=0').
     'True': true,
   }.entries) {
-    test('RAW_IO 编译期开关 ${entry.key ?? "缺省"} → ${entry.value}', () async {
-      final result = await Process.run(Platform.resolvedExecutable, [
-        if (entry.key != null) '-DDUSB_RAW_IO=${entry.key}',
-        probe,
-      ]);
-      expect(result.exitCode, 0, reason: '${result.stderr}');
-      expect('${result.stdout}'.trim(), '${entry.value}');
-    });
+    test(
+      'RAW_IO compile-time switch ${entry.key ?? "default"} → ${entry.value}',
+      () async {
+        final result = await Process.run(Platform.resolvedExecutable, [
+          if (entry.key != null) '-DDUSB_RAW_IO=${entry.key}',
+          probe,
+        ]);
+        expect(result.exitCode, 0, reason: '${result.stderr}');
+        expect('${result.stdout}'.trim(), '${entry.value}');
+      },
+    );
   }
 }

@@ -256,7 +256,11 @@ LinuxControlResult executeLinuxControlCall(LinuxControlCall call) {
   } catch (e) {
     // FFI-level disaster (static defense): fold into Unknown — arbitrary
     // exception objects must not cross isolates.
-    return ControlFailed(error: UsbUnknownException('dusb：控制面 helper 执行失败：$e'));
+    return ControlFailed(
+      error: UsbUnknownException(
+        'dusb: control-plane helper execution failed: $e',
+      ),
+    );
   }
 }
 
@@ -292,7 +296,7 @@ LinuxControlResult _claimPlain(int fd, int interfaceNumber) {
     if (r < 0) {
       throw mapClaimErrno(
         currentErrno(),
-        'claim 接口 $interfaceNumber（CLAIMINTERFACE）',
+        'claim of interface $interfaceNumber (CLAIMINTERFACE)',
       );
     }
     return const ControlVoidDone();
@@ -320,7 +324,7 @@ LinuxControlResult _claimAtomic(int fd, int interfaceNumber) {
     if (r < 0) {
       throw mapClaimErrno(
         currentErrno(),
-        'detachAndClaim 接口 $interfaceNumber（DISCONNECT_CLAIM）',
+        'detachAndClaim of interface $interfaceNumber (DISCONNECT_CLAIM)',
       );
     }
     return const ControlVoidDone();
@@ -366,7 +370,7 @@ LinuxControlResult _executeSetInterface(
     if (usbfsIoctl(fd, usbdevfsSetInterface, si.cast<Void>()) < 0) {
       throw mapSetInterfaceErrno(
         currentErrno(),
-        'setAltSetting(接口 $interfaceNumber → $alternateSetting)',
+        'setAltSetting(interface $interfaceNumber → $alternateSetting)',
       );
     }
     return const ControlVoidDone();
@@ -384,7 +388,7 @@ LinuxControlResult _executeClearHalt(int fd, int endpointAddress) {
     if (usbfsIoctl(fd, usbdevfsClearHalt, arg.cast<Void>()) < 0) {
       throw mapClearHaltErrno(
         currentErrno(),
-        'clearHalt(端点 0x${endpointAddress.toRadixString(16)})',
+        'clearHalt(endpoint 0x${endpointAddress.toRadixString(16)})',
       );
     }
     return const ControlVoidDone();
@@ -438,7 +442,7 @@ LinuxControlResult _executeDriverIoctl(
       final errno = currentErrno();
       final what =
           '${ioctlCode == usbdevfsDisconnect ? 'detach' : 'attach'}'
-          'KernelDriver(接口 $interfaceNumber)';
+          'KernelDriver(interface $interfaceNumber)';
       final mapped = ioctlCode == usbdevfsDisconnect
           ? mapDetachErrno(errno, what)
           : mapAttachErrno(errno, what);
@@ -557,7 +561,7 @@ final class LinuxControlHelper
       onError: (Object e) {
         // Spawn itself failed (resource exhaustion): complete-unready with
         // an error — the host finalizes queued requests; no auto-respawn.
-        helper._fail(StateError('dusb：控制面 helper 孵化失败：$e'));
+        helper._fail(StateError('dusb: control-plane helper spawn failed: $e'));
       },
     );
     return helper;

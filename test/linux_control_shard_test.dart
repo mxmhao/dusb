@@ -89,7 +89,9 @@ final class _Harness {
     helpers.add(helper);
     if (failNext) {
       failNext = false;
-      helper.markFailed(StateError('dusb：控制面 helper 孵化失败（测试剧本）'));
+      helper.markFailed(
+        StateError('dusb: control-plane helper spawn failed (test script)'),
+      );
     }
     return helper;
   }
@@ -119,133 +121,171 @@ void main() {
   ControlClaim claim(int fd, int iface) =>
       ControlClaim(fd: fd, interfaceNumber: iface, detachKernelDriver: false);
 
-  test('路由：open 恒 bootstrap、fd 成员懒孵化分片、异 fd 异分片（0152 B1）', () async {
-    final open = host.call(const ControlOpen(bus: 1, devnum: 2));
-    expect(host.deviceQueuesForTesting, isEmpty, reason: 'open 不孵化分片');
-    final bootstrapHelper = harness.helpers.single;
-    expect(bootstrapHelper.debugName, 'dusb-linux-control');
-    bootstrapHelper.markReady();
-    await open;
+  test(
+    'routing: open always bootstrap, fd members lazily spawn shards, distinct fds get distinct shards',
+    () async {
+      final open = host.call(const ControlOpen(bus: 1, devnum: 2));
+      expect(
+        host.deviceQueuesForTesting,
+        isEmpty,
+        reason: 'open spawns no shard',
+      );
+      final bootstrapHelper = harness.helpers.single;
+      expect(bootstrapHelper.debugName, 'dusb-linux-control');
+      bootstrapHelper.markReady();
+      await open;
 
-    final c7 = host.call(claim(7, 0));
-    final c8 = host.call(claim(8, 0));
-    expect(host.deviceQueuesForTesting.keys, {7, 8}, reason: 'fd 键控懒孵化');
-    final h7 = harness.helpers[1];
-    final h8 = harness.helpers[2];
-    expect(h7.debugName, 'dusb-linux-control-fd7');
-    expect(h8.debugName, 'dusb-linux-control-fd8');
-    h7.markReady();
-    h8.markReady();
-    await Future.wait([c7, c8]);
-  });
+      final c7 = host.call(claim(7, 0));
+      final c8 = host.call(claim(8, 0));
+      expect(host.deviceQueuesForTesting.keys, {
+        7,
+        8,
+      }, reason: 'fd-keyed lazy spawn');
+      final h7 = harness.helpers[1];
+      final h8 = harness.helpers[2];
+      expect(h7.debugName, 'dusb-linux-control-fd7');
+      expect(h8.debugName, 'dusb-linux-control-fd8');
+      h7.markReady();
+      h8.markReady();
+      await Future.wait([c7, c8]);
+    },
+  );
 
-  test('分片内 FIFO：同 fd 三连按调用序到达该分片 helper（0152 B1）', () async {
-    final pending = [
-      host.call(claim(7, 0)),
-      host.call(claim(7, 1)),
-      host.call(claim(7, 2)),
-    ];
-    final h7 = harness.helpers.single;
-    h7.autoReply =
-        false; // manual gate — arrival order is the assertion surface
-    h7.markReady();
-    await Future<void>.delayed(Duration.zero); // flush the ready callbacks
-    expect(h7.sent.map((e) => (e.$2 as ControlClaim).interfaceNumber), [
-      0,
-      1,
-      2,
-    ], reason: '分片内 FIFO（调用序 = 到达序）');
-    for (final (seq, _) in List.of(h7.sent)) {
-      h7.reply(seq);
-    }
-    await Future.wait(pending);
-  });
+  test(
+    'in-shard FIFO: three calls on one fd reach that shard helper in call order',
+    () async {
+      final pending = [
+        host.call(claim(7, 0)),
+        host.call(claim(7, 1)),
+        host.call(claim(7, 2)),
+      ];
+      final h7 = harness.helpers.single;
+      h7.autoReply =
+          false; // manual gate — arrival order is the assertion surface
+      h7.markReady();
+      await Future<void>.delayed(Duration.zero); // flush the ready callbacks
+      expect(h7.sent.map((e) => (e.$2 as ControlClaim).interfaceNumber), [
+        0,
+        1,
+        2,
+      ], reason: 'in-shard FIFO (call order = arrival order)');
+      for (final (seq, _) in List.of(h7.sent)) {
+        h7.reply(seq);
+      }
+      await Future.wait(pending);
+    },
+  );
 
-  test('归零逐出 + 再触达重生（新 helper 代）+ 熄火 stop 落地（0152 B1）', () async {
-    final c = host.call(claim(7, 0));
-    final h1 = harness.helpers.single;
-    h1.markReady();
-    await c;
-    expect(
-      host.deviceQueuesForTesting.containsKey(7),
-      isFalse,
-      reason: '归零同步逐出分片表',
-    );
-    await Future<void>.delayed(Duration.zero);
-    expect(h1.stopCount, 1, reason: '归零熄火——stop 已发');
+  test(
+    'zero-count eviction + respawn on re-touch (a fresh helper generation) + the extinguishing stop lands',
+    () async {
+      final c = host.call(claim(7, 0));
+      final h1 = harness.helpers.single;
+      h1.markReady();
+      await c;
+      expect(
+        host.deviceQueuesForTesting.containsKey(7),
+        isFalse,
+        reason: 'zero count synchronously evicts from the shard table',
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(
+        h1.stopCount,
+        1,
+        reason: 'zero count extinguishes — stop already sent',
+      );
 
-    // Re-touch: the shard for the same fd is rebuilt with a fresh helper
-    // generation.
-    final c2 = host.call(claim(7, 1));
-    expect(host.deviceQueuesForTesting.containsKey(7), isTrue);
-    final h2 = harness.helpers.last;
-    expect(h2, isNot(same(h1)), reason: '重生 = 新代成员');
-    h2.markReady();
-    await c2;
-    expect(host.deviceQueuesForTesting.containsKey(7), isFalse);
-  });
+      // Re-touch: the shard for the same fd is rebuilt with a fresh helper
+      // generation.
+      final c2 = host.call(claim(7, 1));
+      expect(host.deviceQueuesForTesting.containsKey(7), isTrue);
+      final h2 = harness.helpers.last;
+      expect(h2, isNot(same(h1)), reason: 'respawn = a new-generation member');
+      h2.markReady();
+      await c2;
+      expect(host.deviceQueuesForTesting.containsKey(7), isFalse);
+    },
+  );
 
-  test('close 条件路由：有分片走分片（FIFO 同队）、无分片走 bootstrap（0152 B1）', () async {
-    // With a shard: claim in flight (manual gate) + close on the same fd
-    // → both queue on the same shard in order.
-    final claimPending = host.call(claim(7, 0));
-    final closePending = host.call(const ControlClose(fd: 7));
-    final h7 = harness.helpers.single;
-    h7.autoReply = false;
-    h7.markReady();
-    await Future<void>.delayed(Duration.zero);
-    expect(h7.sent.map((e) => e.$2), everyElement(isA<LinuxControlCall>()));
-    expect(h7.sent[0].$2, isA<ControlClaim>());
-    expect(h7.sent[1].$2, isA<ControlClose>(), reason: 'close 入分片队（claim 在飞）');
-    for (final (seq, _) in List.of(h7.sent)) {
-      h7.reply(seq);
-    }
-    await Future.wait([claimPending, closePending]);
-    expect(
-      host.deviceQueuesForTesting.containsKey(7),
-      isFalse,
-      reason: 'close 后归零逐出',
-    );
+  test(
+    'close conditional routing: with a shard it goes to the shard (same FIFO queue), without one to bootstrap',
+    () async {
+      // With a shard: claim in flight (manual gate) + close on the same fd
+      // → both queue on the same shard in order.
+      final claimPending = host.call(claim(7, 0));
+      final closePending = host.call(const ControlClose(fd: 7));
+      final h7 = harness.helpers.single;
+      h7.autoReply = false;
+      h7.markReady();
+      await Future<void>.delayed(Duration.zero);
+      expect(h7.sent.map((e) => e.$2), everyElement(isA<LinuxControlCall>()));
+      expect(h7.sent[0].$2, isA<ControlClaim>());
+      expect(
+        h7.sent[1].$2,
+        isA<ControlClose>(),
+        reason: 'close enters the shard queue (claim in flight)',
+      );
+      for (final (seq, _) in List.of(h7.sent)) {
+        h7.reply(seq);
+      }
+      await Future.wait([claimPending, closePending]);
+      expect(
+        host.deviceQueuesForTesting.containsKey(7),
+        isFalse,
+        reason: 'zero count evicts after close',
+      );
 
-    // Without a shard: close → bootstrap (the temporary-query path shape —
-    // zero shard spawn).
-    final close2 = host.call(const ControlClose(fd: 9));
-    expect(host.deviceQueuesForTesting, isEmpty, reason: 'close 不孵化分片');
-    final bootstrapHelper = harness.helpers.last;
-    expect(bootstrapHelper.debugName, 'dusb-linux-control');
-    bootstrapHelper.markReady();
-    await close2;
-  });
+      // Without a shard: close → bootstrap (the temporary-query path shape —
+      // zero shard spawn).
+      final close2 = host.call(const ControlClose(fd: 9));
+      expect(
+        host.deviceQueuesForTesting,
+        isEmpty,
+        reason: 'close spawns no shard',
+      );
+      final bootstrapHelper = harness.helpers.last;
+      expect(bootstrapHelper.debugName, 'dusb-linux-control');
+      bootstrapHelper.markReady();
+      await close2;
+    },
+  );
 
-  test('孵化失败墓碑：分片驻留不逐出、后续请求 notExecuted 失败（0152 B1）', () async {
-    harness.failNext = true;
-    final pending = host.call(claim(7, 0));
-    final r = await pending;
-    expect(r, isA<ControlFailed>());
-    expect((r as ControlFailed).notExecuted, isTrue);
-    expect(
-      host.deviceQueuesForTesting.containsKey(7),
-      isTrue,
-      reason: '墓碑驻留（onIdle 守卫 !failed——失败不自动重试）',
-    );
-    // Later requests on the same fd: channel death uniformly fails as
-    // notExecuted.
-    final r2 = await host.call(claim(7, 1));
-    expect(r2, isA<ControlFailed>());
-    expect((r2 as ControlFailed).notExecuted, isTrue);
-  });
-
-  test('dispose 整表强拆：分片与 bootstrap 在飞全部终结不挂死（0152 B1）', () async {
-    final cOpen = host.call(const ControlOpen(bus: 1, devnum: 2));
-    final c7 = host.call(claim(7, 0));
-    host.dispose();
-    final results = await Future.wait([cOpen, c7]);
-    for (final r in results) {
+  test(
+    'spawn-failure tombstone: the shard stays resident without eviction, later requests fail as notExecuted',
+    () async {
+      harness.failNext = true;
+      final pending = host.call(claim(7, 0));
+      final r = await pending;
       expect(r, isA<ControlFailed>());
-      expect((r as ControlFailed).error, isA<UsbUnknownException>());
-    }
-    // New request after teardown: dead channel → notExecuted.
-    final after = await host.call(claim(7, 2));
-    expect((after as ControlFailed).notExecuted, isTrue);
-  });
+      expect((r as ControlFailed).notExecuted, isTrue);
+      expect(
+        host.deviceQueuesForTesting.containsKey(7),
+        isTrue,
+        reason:
+            'the tombstone stays resident (onIdle guards on !failed — no automatic retry on failure)',
+      );
+      // Later requests on the same fd: channel death uniformly fails as
+      // notExecuted.
+      final r2 = await host.call(claim(7, 1));
+      expect(r2, isA<ControlFailed>());
+      expect((r2 as ControlFailed).notExecuted, isTrue);
+    },
+  );
+
+  test(
+    'dispose whole-table force teardown: shard and bootstrap in-flight transfers all settle without hanging',
+    () async {
+      final cOpen = host.call(const ControlOpen(bus: 1, devnum: 2));
+      final c7 = host.call(claim(7, 0));
+      host.dispose();
+      final results = await Future.wait([cOpen, c7]);
+      for (final r in results) {
+        expect(r, isA<ControlFailed>());
+        expect((r as ControlFailed).error, isA<UsbUnknownException>());
+      }
+      // New request after teardown: dead channel → notExecuted.
+      final after = await host.call(claim(7, 2));
+      expect((after as ControlFailed).notExecuted, isTrue);
+    },
+  );
 }

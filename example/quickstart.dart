@@ -15,7 +15,7 @@ Future<void> main() async {
   final name = dev.product ?? 'VID/PID ${dev.vendorId}/${dev.productId}';
   print('found: $name');
   print(
-    'serial: ${dev.serialNumber ?? "(null 兜底，可 querySerialNumberString 确认)"}',
+    'serial: ${dev.serialNumber ?? "(null fallback; querySerialNumberString can confirm)"}',
   );
 
   // 1b. Structured selectors: selectors OR together, non-null fields
@@ -26,7 +26,7 @@ Future<void> main() async {
   ]);
   if (picked != null && picked.matches(const UsbDeviceSelector(klass: 0x0A))) {
     print(
-      'CDC 类设备: ${picked.product}',
+      'CDC class device: ${picked.product}',
     ); // klass matches device- or interface-level class
   }
 

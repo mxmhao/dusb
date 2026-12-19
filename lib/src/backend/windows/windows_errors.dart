@@ -18,22 +18,31 @@ UsbException mapWinControlError(int err, String what) {
       // subtype for this non-injective code belongs to the transfer
       // completion side only.
       return UsbControlStallException(
-        'dusb：$what 被设备 STALL 拒绝（请求不支持或索引缺失）',
+        'dusb: $what rejected by the device with STALL (request unsupported, or missing index)',
         osErrorCode: err,
       );
     case errorSemTimeout:
     case errorTimeout:
-      return UsbControlTimeoutException('dusb：$what 控制传输超时', osErrorCode: err);
+      return UsbControlTimeoutException(
+        'dusb: $what control transfer timed out',
+        osErrorCode: err,
+      );
     case errorFileNotFound:
     case errorDeviceNotConnected:
     case errorNoSuchDevice:
-      return UsbDisconnectedException('dusb：$what 时设备已断开', osErrorCode: err);
+      return UsbDisconnectedException(
+        'dusb: device disconnected during $what',
+        osErrorCode: err,
+      );
     case errorOperationAborted:
     case errorRequestAborted:
-      return UsbTransferCancelledException('dusb：$what 被取消', osErrorCode: err);
+      return UsbTransferCancelledException(
+        'dusb: $what cancelled',
+        osErrorCode: err,
+      );
     default:
       return UsbUnknownException(
-        'dusb：$what 失败（Win32 码 $err）',
+        'dusb: $what failed (Win32 code $err)',
         osErrorCode: err,
       );
   }
@@ -51,7 +60,7 @@ UsbException mapWinControlCompletion(
 }) {
   if (timedOut &&
       (result == errorOperationAborted || result == errorRequestAborted)) {
-    return UsbControlTimeoutException('dusb：$what 控制传输超时');
+    return UsbControlTimeoutException('dusb: $what control transfer timed out');
   }
   return mapWinControlError(result, what);
 }
@@ -68,15 +77,15 @@ UsbException mapWinControlCompletion(
 /// timeouts/cancellations surface as ControlTimeout / Cancelled.
 UsbException mapWinAltSettingError(int err, String what) => switch (err) {
   errorNotFound => UsbNotFoundException(
-    'dusb：$what——alt setting 不存在',
+    'dusb: $what — alt setting nonexistent',
     osErrorCode: err,
   ),
   errorBadCommand => UsbDisconnectedException(
-    'dusb：$what 时设备已断开',
+    'dusb: device disconnected during $what',
     osErrorCode: err,
   ),
   errorGenFailure => UsbStallException(
-    'dusb：$what 被设备 STALL 拒绝（请求不支持或索引缺失）',
+    'dusb: $what rejected by the device with STALL (request unsupported, or missing index)',
     osErrorCode: err,
   ),
   _ => mapWinControlError(err, what),

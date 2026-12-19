@@ -215,7 +215,7 @@ class _Device<T extends BackendDeviceInfo> implements UsbDevice {
     );
     if (configValue == 0) {
       throw UsbNotFoundException(
-        'dusb：设备未配置（active configuration 0）——无接口 $interfaceNumber',
+        'dusb: device unconfigured (active configuration 0) — no interface $interfaceNumber',
       );
     }
     late final UsbConfigurationDescriptor config;
@@ -233,13 +233,15 @@ class _Device<T extends BackendDeviceInfo> implements UsbDevice {
       // two-stage config read also surfaces segment failures as
       // FormatException — device-side malformation either way. The
       // UsbException family (transfer outcomes) never lands here.
-      throw UsbUnknownException('dusb：配置描述符畸形，接口字符串查询失败——$e');
+      throw UsbUnknownException(
+        'dusb: malformed configuration descriptor; interface string query failed — $e',
+      );
     }
     if (config.configurationValue != configValue) {
       throw UsbUnknownException(
-        'dusb：active config 现值 $configValue 与配置描述符 '
-        'bConfigurationValue ${config.configurationValue} 失配'
-        '（设备态不一致）',
+        'dusb: active config value $configValue mismatches the '
+        'configuration descriptor bConfigurationValue '
+        '${config.configurationValue} (inconsistent device state)',
       );
     }
     for (final iface in config.interfaces) {
@@ -256,11 +258,13 @@ class _Device<T extends BackendDeviceInfo> implements UsbDevice {
           ),
         );
       } on FormatException catch (e) {
-        throw UsbUnknownException('dusb：字符串描述符畸形，接口字符串查询失败——$e');
+        throw UsbUnknownException(
+          'dusb: malformed string descriptor; interface string query failed — $e',
+        );
       }
     }
     throw UsbNotFoundException(
-      'dusb：active config（配置值 $configValue）无接口 $interfaceNumber',
+      'dusb: active config (value $configValue) has no interface $interfaceNumber',
     );
   }
 
@@ -295,7 +299,9 @@ class _Device<T extends BackendDeviceInfo> implements UsbDevice {
         ),
       );
     } on FormatException catch (e) {
-      throw UsbUnknownException('dusb：设备描述符畸形，字符串查询失败——$e');
+      throw UsbUnknownException(
+        'dusb: malformed device descriptor; string query failed — $e',
+      );
     }
     final stringIndex = indexPicker(descriptor);
     if (stringIndex == 0) return null; // no string index: no query
@@ -310,7 +316,9 @@ class _Device<T extends BackendDeviceInfo> implements UsbDevice {
         ),
       );
     } on FormatException catch (e) {
-      throw UsbUnknownException('dusb：字符串描述符畸形，字符串查询失败——$e');
+      throw UsbUnknownException(
+        'dusb: malformed string descriptor; string query failed — $e',
+      );
     }
   }
 

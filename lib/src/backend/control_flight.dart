@@ -123,8 +123,8 @@ final class ControlFlightLedger<Call, Result> {
         flight.swept = true;
         flight.completeAsCancelled(
           const UsbTransferCancelledException(
-            'dusb：句柄已 close——在飞控制类设备级操作以 Cancelled 终结'
-            '（async-semantics §8.2）',
+            'dusb: handle closed — in-flight control-class device-level '
+            'operations settle as Cancelled',
           ),
         );
       }

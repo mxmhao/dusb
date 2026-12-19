@@ -84,7 +84,7 @@ FakeDevice _cdcAcm({int nativeKey = 4}) => FakeDevice(
     interfaces: const [
       UsbInterfaceSummary(
         interfaceNumber: 0,
-        interfaceClass: 0x02, // CDC Control（comm）
+        interfaceClass: 0x02, // CDC Control (comm)
         interfaceSubclass: 0x02,
         interfaceProtocol: 0x01, // ACM
       ),
@@ -120,8 +120,8 @@ void main() {
   setUp(resetBackend);
   tearDown(resetBackend);
 
-  group('matches：非 null 字段全 AND（0131 沿用裁决形态）', () {
-    test('vid+pid 同给命中、单边不中即不命中', () async {
+  group('matches: all non-null fields ANDed together', () {
+    test('vid+pid both given hits; one side missing means no match', () async {
       debugBackend = FakeUsbBackend(devices: [_massStorage()]);
       final d = (await listDevices()).single;
 
@@ -132,34 +132,45 @@ void main() {
       expect(
         d.matches(const UsbDeviceSelector(vendorId: 0x0951, productId: 0xFFFF)),
         isFalse,
-        reason: 'pid 不中——AND 语义',
+        reason: 'pid misses — AND semantics',
       );
       expect(d.matches(const UsbDeviceSelector(vendorId: 0x1a40)), isFalse);
     });
 
-    test('空 selector（全 null）匹配一切（nusb all() 对位）', () async {
-      debugBackend = FakeUsbBackend(devices: [_massStorage()]);
-      final d = (await listDevices()).single;
-      expect(d.matches(const UsbDeviceSelector()), isTrue);
-    });
+    test(
+      'empty selector (all null) matches everything (nusb all() parity)',
+      () async {
+        debugBackend = FakeUsbBackend(devices: [_massStorage()]);
+        final d = (await listDevices()).single;
+        expect(d.matches(const UsbDeviceSelector()), isTrue);
+      },
+    );
 
-    test('serialNumber 用 getter 三态口径：null 兜底对非 null 条件不匹配', () async {
-      debugBackend = FakeUsbBackend(devices: [_noSerial()]);
-      final d = (await listDevices()).single;
+    test(
+      'serialNumber uses the getter three-state rule: null fallback does not match a non-null condition',
+      () async {
+        debugBackend = FakeUsbBackend(devices: [_noSerial()]);
+        final d = (await listDevices()).single;
 
-      expect(d.serialNumber, isNull, reason: '载体前提：快照 serial null');
-      expect(
-        d.matches(const UsbDeviceSelector(serialNumber: 'ABC123')),
-        isFalse,
-        reason: 'null ≠ 任意非 null——三态口径不做「确认真值」IO',
-      );
-      expect(
-        _massStorage().info.serialNumber,
-        isNotNull,
-      ); // contrast carrier sanity (not an assertion surface)
-    });
+        expect(
+          d.serialNumber,
+          isNull,
+          reason: 'carrier premise: snapshot serial is null',
+        );
+        expect(
+          d.matches(const UsbDeviceSelector(serialNumber: 'ABC123')),
+          isFalse,
+          reason:
+              'null ≠ any non-null — the three-state rule does no truth-confirming IO',
+        );
+        expect(
+          _massStorage().info.serialNumber,
+          isNotNull,
+        ); // contrast carrier sanity (not an assertion surface)
+      },
+    );
 
-    test('serialNumber 相等命中', () async {
+    test('serialNumber equality hits', () async {
       debugBackend = FakeUsbBackend(devices: [_massStorage()]);
       final d = (await listDevices()).single;
       expect(
@@ -169,52 +180,70 @@ void main() {
     });
   });
 
-  group('klass（单字段形态）：设备级或任一接口级兼容（nusb E8 口径）', () {
-    test('接口级命中——复合设备类在接口上（设备级 class 0）', () async {
-      debugBackend = FakeUsbBackend(devices: [_massStorage()]);
-      final d = (await listDevices()).single;
-      expect(d.deviceClass, 0, reason: '载体前提：设备级 class 0');
-      expect(
-        d.matches(const UsbDeviceSelector(klass: 0x08)),
-        isTrue,
-        reason: '接口 0 bInterfaceClass = 0x08（Mass Storage）',
+  group(
+    'klass (single-field form): device level or any interface level (nusb E8 rule)',
+    () {
+      test(
+        'interface-level hit — the composite device class lives on the interface (device class 0)',
+        () async {
+          debugBackend = FakeUsbBackend(devices: [_massStorage()]);
+          final d = (await listDevices()).single;
+          expect(
+            d.deviceClass,
+            0,
+            reason: 'carrier premise: device-level class 0',
+          );
+          expect(
+            d.matches(const UsbDeviceSelector(klass: 0x08)),
+            isTrue,
+            reason: 'interface 0 bInterfaceClass = 0x08 (Mass Storage)',
+          );
+        },
       );
-    });
 
-    test('设备级命中——HUB 类在设备级', () async {
-      debugBackend = FakeUsbBackend(devices: [_hub()]);
-      final d = (await listDevices()).single;
-      expect(d.deviceClass, 0x09, reason: '载体前提：设备级 class 0x09');
-      expect(d.matches(const UsbDeviceSelector(klass: 0x09)), isTrue);
-    });
+      test('device-level hit — the HUB class at device level', () async {
+        debugBackend = FakeUsbBackend(devices: [_hub()]);
+        final d = (await listDevices()).single;
+        expect(
+          d.deviceClass,
+          0x09,
+          reason: 'carrier premise: device-level class 0x09',
+        );
+        expect(d.matches(const UsbDeviceSelector(klass: 0x09)), isTrue);
+      });
 
-    test('两级都不中即不命中', () async {
-      debugBackend = FakeUsbBackend(devices: [_massStorage()]);
-      final d = (await listDevices()).single;
-      expect(
-        d.matches(const UsbDeviceSelector(klass: 0x0A)), // CDC Data
-        isFalse,
-      );
-    });
+      test('neither level hits means no match', () async {
+        debugBackend = FakeUsbBackend(devices: [_massStorage()]);
+        final d = (await listDevices()).single;
+        expect(
+          d.matches(const UsbDeviceSelector(klass: 0x0A)), // CDC Data
+          isFalse,
+        );
+      });
 
-    test('klass 与 vid AND 组合', () async {
-      debugBackend = FakeUsbBackend(devices: [_massStorage(), _hub()]);
-      final devices = await listDevices();
-      final storage = devices.firstWhere((d) => d.vendorId == 0x0951);
-      expect(
-        storage.matches(const UsbDeviceSelector(vendorId: 0x0951, klass: 0x08)),
-        isTrue,
-      );
-      expect(
-        storage.matches(const UsbDeviceSelector(vendorId: 0x0951, klass: 0x09)),
-        isFalse,
-        reason: 'vid 中而 class 不中——AND',
-      );
-    });
-  });
+      test('klass ANDed with vid', () async {
+        debugBackend = FakeUsbBackend(devices: [_massStorage(), _hub()]);
+        final devices = await listDevices();
+        final storage = devices.firstWhere((d) => d.vendorId == 0x0951);
+        expect(
+          storage.matches(
+            const UsbDeviceSelector(vendorId: 0x0951, klass: 0x08),
+          ),
+          isTrue,
+        );
+        expect(
+          storage.matches(
+            const UsbDeviceSelector(vendorId: 0x0951, klass: 0x09),
+          ),
+          isFalse,
+          reason: 'vid hits but class misses — AND',
+        );
+      });
+    },
+  );
 
-  group('类三元组：klass+subclass+protocol 同层全中（0137）', () {
-    test('三元组设备级全中——HUB 09/00/02', () async {
+  group('class triplet: klass+subclass+protocol all hit within one level', () {
+    test('triplet fully hits at device level — HUB 09/00/02', () async {
       debugBackend = FakeUsbBackend(devices: [_hub()]);
       final d = (await listDevices()).single;
       expect(
@@ -222,93 +251,119 @@ void main() {
           const UsbDeviceSelector(klass: 0x09, subclass: 0, protocol: 2),
         ),
         isTrue,
-        reason: '设备级 bDeviceClass/SubClass/Protocol = 09/00/02 全中',
-      );
-    });
-
-    test('三元组单字段错位不命中——两级各自全中，不跨级混配', () async {
-      debugBackend = FakeUsbBackend(devices: [_hub()]);
-      final d = (await listDevices()).single;
-      expect(
-        d.matches(
-          const UsbDeviceSelector(klass: 0x09, subclass: 0, protocol: 1),
-        ),
-        isFalse,
         reason:
-            '设备级 protocol 2≠1 不中；接口级 09/00/00 protocol 0≠1 亦不中'
-            '——class 中设备级、protocol 盼接口级不构成命中',
+            'device-level bDeviceClass/SubClass/Protocol = 09/00/02 all hit',
       );
     });
 
-    test('三元组接口级全中——CDC-ACM 02/02/01 类精准匹配', () async {
-      debugBackend = FakeUsbBackend(devices: [_cdcAcm()]);
-      final d = (await listDevices()).single;
-      expect(
-        d.matches(
-          const UsbDeviceSelector(klass: 0x02, subclass: 0x02, protocol: 0x01),
-        ),
-        isTrue,
-        reason: '设备级 02/02/00 protocol 不中 → comm 接口 02/02/01 全中',
-      );
-      expect(
-        d.matches(
-          const UsbDeviceSelector(klass: 0x0A, subclass: 0, protocol: 0),
-        ),
-        isTrue,
-        reason: 'data 接口 0A/00/00 亦命中（任一接口级）',
-      );
-      expect(
-        d.matches(
-          const UsbDeviceSelector(klass: 0x02, subclass: 0x02, protocol: 0xFF),
-        ),
-        isFalse,
-        reason: '两级 protocol（0x00 设备级 / 0x01 comm）均不中',
-      );
-    });
+    test(
+      'single-field misalignment misses — each level must hit in full, no cross-level mixing',
+      () async {
+        debugBackend = FakeUsbBackend(devices: [_hub()]);
+        final d = (await listDevices()).single;
+        expect(
+          d.matches(
+            const UsbDeviceSelector(klass: 0x09, subclass: 0, protocol: 1),
+          ),
+          isFalse,
+          reason:
+              'device-level protocol 2≠1 misses; interface-level 09/00/00 '
+              'protocol 0≠1 also misses — class from the device level plus '
+              'protocol hoped from the interface level does not make a hit',
+        );
+      },
+    );
 
-    test('部分三元组——klass+subclass 无 protocol（该层其余字段不受约束）', () async {
-      debugBackend = FakeUsbBackend(devices: [_massStorage(), _cdcAcm()]);
-      final devices = await listDevices();
-      final storage = devices.firstWhere((d) => d.vendorId == 0x0951);
-      final acm = devices.firstWhere((d) => d.vendorId == 0x2341);
-      expect(
-        storage.matches(const UsbDeviceSelector(klass: 0x08, subclass: 6)),
-        isTrue,
-        reason: '接口 08/06/50——protocol 缺席即不约束',
-      );
-      expect(
-        storage.matches(const UsbDeviceSelector(klass: 0x08, subclass: 7)),
-        isFalse,
-      );
-      expect(
-        acm.matches(const UsbDeviceSelector(klass: 0x02, subclass: 0x02)),
-        isTrue,
-        reason: '设备级 02/02/00 klass+subclass 中（protocol 不约束）',
-      );
-    });
+    test(
+      'triplet fully hits at interface level — CDC-ACM 02/02/01 exact class match',
+      () async {
+        debugBackend = FakeUsbBackend(devices: [_cdcAcm()]);
+        final d = (await listDevices()).single;
+        expect(
+          d.matches(
+            const UsbDeviceSelector(
+              klass: 0x02,
+              subclass: 0x02,
+              protocol: 0x01,
+            ),
+          ),
+          isTrue,
+          reason:
+              'device-level 02/02/00 protocol misses → comm interface 02/02/01 hits in full',
+        );
+        expect(
+          d.matches(
+            const UsbDeviceSelector(klass: 0x0A, subclass: 0, protocol: 0),
+          ),
+          isTrue,
+          reason: 'data interface 0A/00/00 also hits (any interface level)',
+        );
+        expect(
+          d.matches(
+            const UsbDeviceSelector(
+              klass: 0x02,
+              subclass: 0x02,
+              protocol: 0xFF,
+            ),
+          ),
+          isFalse,
+          reason: 'both levels of protocol (0x00 device / 0x01 comm) miss',
+        );
+      },
+    );
 
-    test('仅 subclass（无 klass）同样激活三元组——两级严格判定', () async {
-      debugBackend = FakeUsbBackend(devices: [_massStorage(), _hub()]);
-      final devices = await listDevices();
-      final storage = devices.firstWhere((d) => d.vendorId == 0x0951);
-      final hub = devices.firstWhere((d) => d.vendorId == 0x1a40);
-      expect(
-        storage.matches(const UsbDeviceSelector(subclass: 6)),
-        isTrue,
-        reason: '接口级 subclass 6 命中（class/protocol 不约束）',
-      );
-      expect(
-        hub.matches(const UsbDeviceSelector(subclass: 6)),
-        isFalse,
-        reason:
-            '设备级 09/00/02、接口级 09/00/00 subclass 均 0≠6——防'
-            '「以 klass 非空为三元组激活条件」的实现漂移',
-      );
-    });
+    test(
+      'partial triplet — klass+subclass without protocol (other fields at that level unconstrained)',
+      () async {
+        debugBackend = FakeUsbBackend(devices: [_massStorage(), _cdcAcm()]);
+        final devices = await listDevices();
+        final storage = devices.firstWhere((d) => d.vendorId == 0x0951);
+        final acm = devices.firstWhere((d) => d.vendorId == 0x2341);
+        expect(
+          storage.matches(const UsbDeviceSelector(klass: 0x08, subclass: 6)),
+          isTrue,
+          reason: 'interface 08/06/50 — protocol absent means unconstrained',
+        );
+        expect(
+          storage.matches(const UsbDeviceSelector(klass: 0x08, subclass: 7)),
+          isFalse,
+        );
+        expect(
+          acm.matches(const UsbDeviceSelector(klass: 0x02, subclass: 0x02)),
+          isTrue,
+          reason:
+              'device-level 02/02/00 klass+subclass hits (protocol unconstrained)',
+        );
+      },
+    );
+
+    test(
+      'subclass alone (no klass) also activates the triplet — strict judgment at both levels',
+      () async {
+        debugBackend = FakeUsbBackend(devices: [_massStorage(), _hub()]);
+        final devices = await listDevices();
+        final storage = devices.firstWhere((d) => d.vendorId == 0x0951);
+        final hub = devices.firstWhere((d) => d.vendorId == 0x1a40);
+        expect(
+          storage.matches(const UsbDeviceSelector(subclass: 6)),
+          isTrue,
+          reason:
+              'interface-level subclass 6 hits (class/protocol unconstrained)',
+        );
+        expect(
+          hub.matches(const UsbDeviceSelector(subclass: 6)),
+          isFalse,
+          reason:
+              'device-level 09/00/02 and interface-level 09/00/00 subclass '
+              'are both 0≠6 — guards against implementation drift that treats '
+              'non-null klass as the triplet activation condition',
+        );
+      },
+    );
   });
 
-  group('requestDevice：多 selector OR + 首匹配序 + null 语义', () {
-    test('OR：第二个 selector 命中', () async {
+  group('requestDevice: multi-selector OR + first-match order + null semantics', () {
+    test('OR: the second selector hits', () async {
       debugBackend = FakeUsbBackend(devices: [_massStorage()]);
       final d = await requestDevice([
         const UsbDeviceSelector(vendorId: 0xFFFF), // no match
@@ -318,53 +373,76 @@ void main() {
       expect(d!.vendorId, 0x0951);
     });
 
-    test('首匹配 = 枚举序第一台匹配设备（多台匹配取 listDevices 序）', () async {
-      debugBackend = FakeUsbBackend(
-        devices: [_massStorage(nativeKey: 1), _hub(nativeKey: 2)],
-      );
-      final d = await requestDevice([
-        const UsbDeviceSelector(), // empty selector matches everything — first device hits
-      ]);
-      expect(d, isNotNull);
-      expect(d!.vendorId, 0x0951, reason: 'fake 设备表序：storage 在前');
-    });
+    test(
+      'first match = the first matching device in enumeration order (multiple matches resolve by listDevices order)',
+      () async {
+        debugBackend = FakeUsbBackend(
+          devices: [_massStorage(nativeKey: 1), _hub(nativeKey: 2)],
+        );
+        final d = await requestDevice([
+          const UsbDeviceSelector(), // empty selector matches everything — first device hits
+        ]);
+        expect(d, isNotNull);
+        expect(
+          d!.vendorId,
+          0x0951,
+          reason: 'fake device-table order: storage first',
+        );
+      },
+    );
 
-    test('无匹配返回 null（非异常——nusb None 对位）', () async {
-      debugBackend = FakeUsbBackend(devices: [_massStorage()]);
-      expect(
-        await requestDevice([
-          const UsbDeviceSelector(vendorId: 0x1209, productId: 0x0001),
-        ]),
-        isNull,
-      );
-    });
+    test(
+      'no match returns null (not an exception — nusb None parity)',
+      () async {
+        debugBackend = FakeUsbBackend(devices: [_massStorage()]);
+        expect(
+          await requestDevice([
+            const UsbDeviceSelector(vendorId: 0x1209, productId: 0x0001),
+          ]),
+          isNull,
+        );
+      },
+    );
 
-    test('空 selector 列表 → null（无条件可匹配即无命中）', () async {
-      debugBackend = FakeUsbBackend(devices: [_massStorage()]);
-      expect(await requestDevice(const []), isNull);
-    });
+    test(
+      'empty selector list → null (no condition to match means no hit)',
+      () async {
+        debugBackend = FakeUsbBackend(devices: [_massStorage()]);
+        expect(await requestDevice(const []), isNull);
+      },
+    );
 
-    test('serial 条件在无 serial 设备上 OR 兜到 vid 条件', () async {
-      debugBackend = FakeUsbBackend(devices: [_noSerial()]);
-      final d = await requestDevice([
-        const UsbDeviceSelector(
-          serialNumber: 'E0D55EA57B7B5B16',
-        ), // three-state: no match
-        const UsbDeviceSelector(vendorId: 0x1209), // match
-      ]);
-      expect(d, isNotNull);
-      expect(d!.vendorId, 0x1209);
-    });
+    test(
+      'the serial condition on a serial-less device ORs down to the vid condition',
+      () async {
+        debugBackend = FakeUsbBackend(devices: [_noSerial()]);
+        final d = await requestDevice([
+          const UsbDeviceSelector(
+            serialNumber: 'E0D55EA57B7B5B16',
+          ), // three-state: no match
+          const UsbDeviceSelector(vendorId: 0x1209), // match
+        ]);
+        expect(d, isNotNull);
+        expect(d!.vendorId, 0x1209);
+      },
+    );
 
-    test('类三元组经 requestDevice 消歧——CDC-ACM 精准匹配', () async {
-      debugBackend = FakeUsbBackend(
-        devices: [_massStorage(), _hub(), _cdcAcm()],
-      );
-      final d = await requestDevice([
-        const UsbDeviceSelector(klass: 0x02, subclass: 0x02, protocol: 0x01),
-      ]);
-      expect(d, isNotNull);
-      expect(d!.vendorId, 0x2341, reason: '三元组唯一命中 CDC-ACM');
-    });
+    test(
+      'class triplet disambiguation via requestDevice — CDC-ACM exact match',
+      () async {
+        debugBackend = FakeUsbBackend(
+          devices: [_massStorage(), _hub(), _cdcAcm()],
+        );
+        final d = await requestDevice([
+          const UsbDeviceSelector(klass: 0x02, subclass: 0x02, protocol: 0x01),
+        ]);
+        expect(d, isNotNull);
+        expect(
+          d!.vendorId,
+          0x2341,
+          reason: 'the triplet uniquely hits CDC-ACM',
+        );
+      },
+    );
   });
 }

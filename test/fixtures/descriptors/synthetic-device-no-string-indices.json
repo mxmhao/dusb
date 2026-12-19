@@ -3,7 +3,7 @@
   "provenance": {
     "kind": "synthetic",
     "boundary": "no-string-indices",
-    "origin": "iManufacturer/iProduct/iSerial 全 0——字符串三态之「无字符串索引」态载体（testing §3.1.4：库核心见索引 0 不去查询；真机亦有此类朴素固件）。配置 blob 为带单接口的合法形态（零接口配置属畸形边界，见 synthetic-config-zero-interfaces——07 号票解析器落地时对齐：本向量焦点在字符串索引，配置部分不承载边界）",
+    "origin": "iManufacturer/iProduct/iSerial all zero — the no-string-index case of the string trichotomy (the library core sees index 0 and skips the query; plain firmware like this exists on real devices too). The config blob is a valid single-interface shape (a zero-interface config is a malformed-edge concern — see synthetic-config-zero-interfaces; this vector focuses on string indexes and its config part carries no boundary)",
     "vid": "1234",
     "pid": "0005",
     "platform": "synthetic"

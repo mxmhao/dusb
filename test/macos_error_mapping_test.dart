@@ -12,20 +12,31 @@ import 'package:dusb/src/exceptions.dart';
 import 'package:test/test.dart';
 
 void main() {
-  group('mapControlTransferFailure（ep0 控制完成码，§5.1.1/§5.1.6）', () {
-    test('STALL → UsbControlStallException（0154 控制子型、挂标记）', () {
-      final e = mapControlTransferFailure(kIOUSBPipeStalled, 'X');
-      expect(e, isA<UsbControlStallException>());
-      expect(e, isA<UsbControlException>(), reason: '标记接口挂靠（0154）');
-      expect(e, isA<UsbStallException>(), reason: '父型 catch 面不变');
-      expect(e.osErrorCode, kIOUSBPipeStalled);
-    });
+  group('mapControlTransferFailure (ep0 control completion codes)', () {
+    test(
+      'STALL → UsbControlStallException (control subtype, marker attached)',
+      () {
+        final e = mapControlTransferFailure(kIOUSBPipeStalled, 'X');
+        expect(e, isA<UsbControlStallException>());
+        expect(
+          e,
+          isA<UsbControlException>(),
+          reason: 'marker interface attached',
+        );
+        expect(
+          e,
+          isA<UsbStallException>(),
+          reason: 'parent-type catch face unchanged',
+        );
+        expect(e.osErrorCode, kIOUSBPipeStalled);
+      },
+    );
     test('Timeout → UsbControlTimeoutException', () {
       final e = mapControlTransferFailure(kIOUSBTransactionTimeout, 'X');
       expect(e, isA<UsbControlTimeoutException>());
       expect(e.osErrorCode, kIOUSBTransactionTimeout);
     });
-    test('断连双码：NoDevice / NotOpen → Disconnected', () {
+    test('disconnect code pair: NoDevice / NotOpen → Disconnected', () {
       for (final kr in [kIOReturnNoDevice, kIOReturnNotOpen]) {
         expect(
           mapControlTransferFailure(kr, 'X'),
@@ -34,90 +45,101 @@ void main() {
         );
       }
     });
-    test('Aborted → TransferCancelled（AbortPipeZero 收尾）', () {
+    test('Aborted → TransferCancelled (AbortPipeZero teardown)', () {
       expect(
         mapControlTransferFailure(kIOReturnAborted, 'X'),
         isA<UsbTransferCancelledException>(),
       );
     });
-    test('Fault 双码：Overrun / NotResponding → UsbControlFaultException'
-        '（0154 控制子型）', () {
+    test('Fault code pair: Overrun / NotResponding → UsbControlFaultException'
+        ' (control subtype)', () {
       for (final kr in [kIOReturnOverrun, kIOReturnNotResponding]) {
         final e = mapControlTransferFailure(kr, 'X');
         expect(e, isA<UsbControlFaultException>());
-        expect(e, isA<UsbControlException>(), reason: '标记挂靠（0154）');
-        expect(e, isA<UsbFaultException>(), reason: '父型 catch 面不变');
+        expect(e, isA<UsbControlException>(), reason: 'marker attached');
+        expect(
+          e,
+          isA<UsbFaultException>(),
+          reason: 'parent-type catch face unchanged',
+        );
       }
     });
-    test('兜底 → Unknown 且文案含 IOReturn hex', () {
+    test('fallback → Unknown with the IOReturn hex in the message', () {
       final e = mapControlTransferFailure(-4242, 'GET_DESCRIPTOR');
       expect(e, isA<UsbUnknownException>());
       expect(e.osErrorCode, -4242);
       expect(
         (e as UsbUnknownException).message,
         contains('0x${(-4242).toRadixString(16)}'),
-        reason: 'hex 渲染（负码按 Dart int 位形态）',
+        reason: 'hex rendering (negative codes in Dart int bit form)',
       );
     });
   });
 
-  group('mapMacTransferCompletionError（pipe IO 完成侧，§5.1.1 macOS 列）', () {
-    test('全表逐码', () {
-      expect(
-        mapMacTransferCompletionError(kIOUSBPipeStalled),
-        BackendTransferError.stall,
-      );
-      for (final kr in [kIOReturnNoDevice, kIOReturnNotOpen]) {
+  group(
+    'mapMacTransferCompletionError (pipe IO completion side, macOS column)',
+    () {
+      test('whole table, code by code', () {
         expect(
-          mapMacTransferCompletionError(kr),
-          BackendTransferError.disconnected,
-          reason: '断连双码',
+          mapMacTransferCompletionError(kIOUSBPipeStalled),
+          BackendTransferError.stall,
         );
-      }
-      expect(
-        mapMacTransferCompletionError(kIOReturnAborted),
-        BackendTransferError.cancelled,
-      );
-      expect(
-        mapMacTransferCompletionError(kIOUSBTransactionTimeout),
-        BackendTransferError.timedOut,
-      );
-      for (final kr in [kIOReturnOverrun, kIOReturnNotResponding]) {
+        for (final kr in [kIOReturnNoDevice, kIOReturnNotOpen]) {
+          expect(
+            mapMacTransferCompletionError(kr),
+            BackendTransferError.disconnected,
+            reason: 'disconnect code pair',
+          );
+        }
         expect(
-          mapMacTransferCompletionError(kr),
-          BackendTransferError.fault,
-          reason: 'Fault 双码（09 号票偏离清单 3）',
+          mapMacTransferCompletionError(kIOReturnAborted),
+          BackendTransferError.cancelled,
         );
-      }
-      expect(
-        mapMacTransferCompletionError(-4242),
-        BackendTransferError.unknown,
-      );
-    });
-  });
+        expect(
+          mapMacTransferCompletionError(kIOUSBTransactionTimeout),
+          BackendTransferError.timedOut,
+        );
+        for (final kr in [kIOReturnOverrun, kIOReturnNotResponding]) {
+          expect(
+            mapMacTransferCompletionError(kr),
+            BackendTransferError.fault,
+            reason: 'Fault code pair',
+          );
+        }
+        expect(
+          mapMacTransferCompletionError(-4242),
+          BackendTransferError.unknown,
+        );
+      });
+    },
+  );
 
-  group('mapMacSubmitError（pipe IO 提交侧，§5.1.3 表注）', () {
-    test('断连集（双码 + Offline）→ Disconnected；其余 other', () {
-      for (final kr in [kIOReturnNoDevice, kIOReturnNotOpen]) {
+  group('mapMacSubmitError (pipe IO submit side)', () {
+    test(
+      'disconnected set (code pair + Offline) → Disconnected; the rest other',
+      () {
+        for (final kr in [kIOReturnNoDevice, kIOReturnNotOpen]) {
+          expect(
+            mapMacSubmitError(kr),
+            BackendTransferError.disconnected,
+            reason: 'disconnect code pair',
+          );
+        }
+        // NotReady joins the disconnected set (a device-unavailable class,
+        // observed on both real unplugs and ReEnumerate submits). Note
+        // 0x2d8 is NotReady — it was once mislabeled Offline.
         expect(
-          mapMacSubmitError(kr),
+          mapMacSubmitError(kIOReturnNotReady),
           BackendTransferError.disconnected,
-          reason: '断连双码',
+          reason:
+              'NotReady (0xe00002d8) device-unavailable classed into the disconnect family',
         );
-      }
-      // NotReady joins the disconnected set (a device-unavailable class,
-      // observed on both real unplugs and ReEnumerate submits). Note
-      // 0x2d8 is NotReady — it was once mislabeled Offline.
-      expect(
-        mapMacSubmitError(kIOReturnNotReady),
-        BackendTransferError.disconnected,
-        reason: 'NotReady（0xe00002d8）设备不可用归断连族（0164）',
-      );
-      expect(
-        mapMacSubmitError(kIOReturnNoResources),
-        BackendTransferError.other,
-      );
-      expect(mapMacSubmitError(-4242), BackendTransferError.other);
-    });
+        expect(
+          mapMacSubmitError(kIOReturnNoResources),
+          BackendTransferError.other,
+        );
+        expect(mapMacSubmitError(-4242), BackendTransferError.other);
+      },
+    );
   });
 }

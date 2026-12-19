@@ -2,7 +2,7 @@
   "name": "golden-usb-flash-datatraveler-3.0",
   "provenance": {
     "kind": "golden",
-    "origin": "U 盘主锚（Kingston DataTraveler 3.0）——字节按 bin/dusb.dart --demo 锚样本形状同构构造（06 号票首颗种子）；真机 hex 抓取随验收期扩录（testing §4.2）",
+    "origin": "Primary flash-drive anchor (Kingston DataTraveler 3.0) — bytes constructed to match the shape of the bin/dusb.dart --demo anchor sample (first seed); real-device hex capture planned for the acceptance phase (deferred scope)",
     "vid": "0951",
     "pid": "1666",
     "platform": "demo"

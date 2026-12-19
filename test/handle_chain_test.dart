@@ -64,67 +64,79 @@ void main() {
   setUp(resetBackend);
   tearDown(resetBackend);
 
-  group('claim 对象链（正常路径 + 端点视图）', () {
-    test('claim → UsbInterface → endpoint：字段逐项 + claimedInterfaces', () async {
-      final v = _vector('golden-winusb-demo-device');
-      debugBackend = FakeUsbBackend(devices: [fakeDeviceFromVector(v)]);
+  group('claim object chain (happy path + endpoint view)', () {
+    test(
+      'claim → UsbInterface → endpoint: field-by-field + claimedInterfaces',
+      () async {
+        final v = _vector('golden-winusb-demo-device');
+        debugBackend = FakeUsbBackend(devices: [fakeDeviceFromVector(v)]);
 
-      final d = (await listDevices()).single;
-      final handle = await d.open();
-      final iface = await handle.claimInterface(0);
+        final d = (await listDevices()).single;
+        final handle = await d.open();
+        final iface = await handle.claimInterface(0);
 
-      expect(iface.interfaceNumber, 0);
-      expect(iface.descriptor.interfaceClass, 0xff);
-      expect(iface.descriptor.endpoints, hasLength(2));
-      expect(iface.altSettings, hasLength(1));
-      expect(iface.altSettings.single.alternateSetting, 0);
-      expect(handle.claimedInterfaces, [iface]);
+        expect(iface.interfaceNumber, 0);
+        expect(iface.descriptor.interfaceClass, 0xff);
+        expect(iface.descriptor.endpoints, hasLength(2));
+        expect(iface.altSettings, hasLength(1));
+        expect(iface.altSettings.single.alternateSetting, 0);
+        expect(handle.claimedInterfaces, [iface]);
 
-      final inEp = iface.endpoint(0x81);
-      expect(inEp, isA<UsbInEndpoint>());
-      expect(inEp.endpointAddress, 0x81);
-      expect(inEp.endpointType, UsbEndpointType.bulk);
-      expect(inEp.maxPacketSize, 512);
-      expect(inEp.pending, 0, reason: '登记簿空表恒 0（11 号票传输面已落）');
+        final inEp = iface.endpoint(0x81);
+        expect(inEp, isA<UsbInEndpoint>());
+        expect(inEp.endpointAddress, 0x81);
+        expect(inEp.endpointType, UsbEndpointType.bulk);
+        expect(inEp.maxPacketSize, 512);
+        expect(inEp.pending, 0, reason: 'empty registry always 0');
 
-      final outEp = iface.endpoint(0x02);
-      expect(outEp, isA<UsbOutEndpoint>());
-      expect(outEp.endpointAddress, 0x02);
-      expect(outEp.endpointType, UsbEndpointType.bulk);
+        final outEp = iface.endpoint(0x02);
+        expect(outEp, isA<UsbOutEndpoint>());
+        expect(outEp.endpointAddress, 0x02);
+        expect(outEp.endpointType, UsbEndpointType.bulk);
 
-      await iface.release();
-      await handle.close();
-    });
-
-    test('endpoint()：无此地址 NotFound；同号仅他方向 = 方向冲突参数错误', () async {
-      final v = _vector('golden-winusb-demo-device');
-      debugBackend = FakeUsbBackend(devices: [fakeDeviceFromVector(v)]);
-
-      final iface = await (await (await listDevices()).single.open())
-          .claimInterface(0);
-
-      // Endpoint numbers 1/2 each have exactly one direction (0x81 IN / 0x02 OUT).
-      expect(
-        () => iface.endpoint(0x82),
-        throwsA(isA<ArgumentError>()),
-        reason: '端点 2 只有 OUT——0x82 方向与描述符冲突（参数错误）',
-      );
-      expect(
-        () => iface.endpoint(0x01),
-        throwsA(isA<ArgumentError>()),
-        reason: '端点 1 只有 IN——0x01 方向与描述符冲突（参数错误）',
-      );
-      expect(
-        () => iface.endpoint(0x03),
-        throwsA(isA<UsbNotFoundException>()),
-        reason: '端点号 3 任意方向均不存在',
-      );
-      expect(() => iface.endpoint(0x00), throwsArgumentError);
-      expect(() => iface.endpoint(0x91), throwsArgumentError, reason: '保留位');
-    });
+        await iface.release();
+        await handle.close();
+      },
+    );
 
     test(
-      'detachAndClaimInterface：非 Linux 等同 claimInterface（no-op detach）',
+      'endpoint(): missing address NotFound; same number with only the other direction = direction-conflict ArgumentError',
+      () async {
+        final v = _vector('golden-winusb-demo-device');
+        debugBackend = FakeUsbBackend(devices: [fakeDeviceFromVector(v)]);
+
+        final iface = await (await (await listDevices()).single.open())
+            .claimInterface(0);
+
+        // Endpoint numbers 1/2 each have exactly one direction (0x81 IN / 0x02 OUT).
+        expect(
+          () => iface.endpoint(0x82),
+          throwsA(isA<ArgumentError>()),
+          reason:
+              'endpoint 2 is OUT only — the 0x82 direction conflicts with the descriptor (argument error)',
+        );
+        expect(
+          () => iface.endpoint(0x01),
+          throwsA(isA<ArgumentError>()),
+          reason:
+              'endpoint 1 is IN only — the 0x01 direction conflicts with the descriptor (argument error)',
+        );
+        expect(
+          () => iface.endpoint(0x03),
+          throwsA(isA<UsbNotFoundException>()),
+          reason: 'endpoint number 3 absent in both directions',
+        );
+        expect(() => iface.endpoint(0x00), throwsArgumentError);
+        expect(
+          () => iface.endpoint(0x91),
+          throwsArgumentError,
+          reason: 'reserved bits',
+        );
+      },
+    );
+
+    test(
+      'detachAndClaimInterface: identical to claimInterface off Linux (no-op detach)',
       () async {
         debugBackend = FakeUsbBackend(devices: [_twoInterfaceDevice()]);
 
@@ -139,7 +151,7 @@ void main() {
       },
     );
 
-    test('重复 claim 同号 → UsbBusyException（0098 防泄漏——「自持」不分）', () async {
+    test('duplicate claim of the same number → UsbBusyException', () async {
       debugBackend = FakeUsbBackend(devices: [_twoInterfaceDevice()]);
 
       final handle = await (await listDevices()).single.open();
@@ -154,45 +166,53 @@ void main() {
       await handle.close();
     });
 
-    test('claim 冲突与不存在（§3.1.6 公开面）：busy / 未注册接口号', () async {
-      final v = _vector('golden-winusb-demo-device');
-      final device = fakeDeviceFromVector(v);
-      device.interfaces[0] = FakeInterfaceSpec(claim: FakeClaimBehavior.busy);
-      debugBackend = FakeUsbBackend(devices: [device]);
+    test(
+      'claim conflicts and misses (public surface): busy / unregistered interface number',
+      () async {
+        final v = _vector('golden-winusb-demo-device');
+        final device = fakeDeviceFromVector(v);
+        device.interfaces[0] = FakeInterfaceSpec(claim: FakeClaimBehavior.busy);
+        debugBackend = FakeUsbBackend(devices: [device]);
 
-      final handle = await (await listDevices()).single.open();
-      await expectLater(
-        handle.claimInterface(0),
-        throwsA(isA<UsbBusyException>()),
-      );
-      await expectLater(
-        handle.claimInterface(5),
-        throwsA(isA<UsbNotFoundException>()),
-      );
-      await handle.close();
-    });
+        final handle = await (await listDevices()).single.open();
+        await expectLater(
+          handle.claimInterface(0),
+          throwsA(isA<UsbBusyException>()),
+        );
+        await expectLater(
+          handle.claimInterface(5),
+          throwsA(isA<UsbNotFoundException>()),
+        );
+        await handle.close();
+      },
+    );
 
-    test('多接口设备：release 一口后他口照常、重新 claim 同号新对象', () async {
-      debugBackend = FakeUsbBackend(devices: [_twoInterfaceDevice()]);
+    test(
+      'multi-interface device: other interfaces unaffected after releasing one, re-claim of the same number yields a new object',
+      () async {
+        debugBackend = FakeUsbBackend(devices: [_twoInterfaceDevice()]);
 
-      final handle = await (await listDevices()).single.open();
-      final iface0a = await handle.claimInterface(0);
-      final iface1 = await handle.claimInterface(1);
-      await iface0a.release();
+        final handle = await (await listDevices()).single.open();
+        final iface0a = await handle.claimInterface(0);
+        final iface1 = await handle.claimInterface(1);
+        await iface0a.release();
 
-      expect(handle.claimedInterfaces, [iface1], reason: 'release 自移除');
-      final iface0b = await handle.claimInterface(0);
-      expect(
-        identical(iface0b, iface0a),
-        isFalse,
-        reason: '重新 claim 返回新对象（§8.1）',
-      );
-      expect(handle.claimedInterfaces, containsAll([iface0b, iface1]));
+        expect(handle.claimedInterfaces, [
+          iface1,
+        ], reason: 'release removes itself from the list');
+        final iface0b = await handle.claimInterface(0);
+        expect(
+          identical(iface0b, iface0a),
+          isFalse,
+          reason: 're-claim returns a new object',
+        );
+        expect(handle.claimedInterfaces, containsAll([iface0b, iface1]));
 
-      await handle.close();
-    });
+        await handle.close();
+      },
+    );
 
-    test('设备拔出后 claim：Disconnected 兜底', () async {
+    test('claim after device unplug: Disconnected fallback', () async {
       final device = _twoInterfaceDevice();
       final fake = FakeUsbBackend(devices: [device]);
       debugBackend = fake;
@@ -206,9 +226,10 @@ void main() {
     });
   });
 
-  group('release 生命周期（async-semantics §8.1 / 剧本 §3.1.13·§3.1.14）', () {
-    test('release 发起即冻结：release() 未 await 时窗口内到达的调用同规'
-        '（mid-release，§8.1 归还中与已归还同规——测试审查批）', () async {
+  group('release lifecycle (async-semantics / scenario)', () {
+    test('release frozen at initiation: calls arriving in the un-awaited '
+        'release() window follow the same rule (mid-release — same rule as '
+        'mid-return and post-return)', () async {
       debugBackend = FakeUsbBackend(devices: [_twoInterfaceDevice()]);
 
       final handle = await (await listDevices()).single.open();
@@ -220,17 +241,20 @@ void main() {
       await expectLater(
         inEp.submit(512),
         throwsA(isA<UsbTransferCancelledException>()),
-        reason: '归还中窗口内到达的 submit：Cancelled 模拟完成（§3.1.14）',
+        reason:
+            'submit arriving in the mid-return window: Cancelled simulated completion',
       );
       expect(
         () => iface.endpoint(0x81),
         throwsStateError,
-        reason: '归还中窗口内非传输使用：同步 StateError（§3.1.14）',
+        reason:
+            'non-transfer use in the mid-return window: synchronous StateError',
       );
       expect(
         () => inEp.allocateBuffer(64),
         throwsStateError,
-        reason: '端点随接口死：非传输成员同款（§8.1）',
+        reason:
+            'the endpoint dies with the interface: same for non-transfer members',
       );
       await releasing;
       // Same rules after the return completes (contrast half).
@@ -241,8 +265,8 @@ void main() {
       await handle.close();
     });
 
-    test('open 链描述符树畸形：dispose 收尸 + Unknown 包装（0156 分侧对位的'
-        ' open 链半边——测试审查批）', () async {
+    test('open chain malformed descriptor tree: dispose reaps + Unknown '
+        'wrapping (the open-chain half of the split-side alignment)', () async {
       // The open chain's FormatException wrapping had zero coverage before
       // — a malformed config blob is injected (wTotalLength aligned so the
       // rejection lands on the target branch); assert UsbUnknownException
@@ -267,7 +291,7 @@ void main() {
           isA<UsbUnknownException>().having(
             (e) => e.message,
             'message',
-            contains('畸形'),
+            contains('malformed device descriptor'),
           ),
         ),
       );
@@ -275,27 +299,30 @@ void main() {
       expect(
         device.openedHandles,
         isEmpty,
-        reason: 'backendHandle.dispose 已收尸',
+        reason: 'backendHandle.dispose already reaped',
       );
     });
 
-    test('release：归还 + claimedInterfaces 更新 + 二次 release 幂等不抛', () async {
-      debugBackend = FakeUsbBackend(devices: [_twoInterfaceDevice()]);
+    test(
+      'release: return + claimedInterfaces update + second release idempotent without throwing',
+      () async {
+        debugBackend = FakeUsbBackend(devices: [_twoInterfaceDevice()]);
 
-      final handle = await (await listDevices()).single.open();
-      final iface = await handle.claimInterface(0);
-      await iface.release();
+        final handle = await (await listDevices()).single.open();
+        final iface = await handle.claimInterface(0);
+        await iface.release();
 
-      expect(handle.claimedInterfaces, isEmpty);
-      // Idempotent: a second release returns a completed Future without
-      // throwing — it must not displace an in-flight original exception
-      // from a finally block.
-      await iface.release();
-      await handle.close();
-    });
+        expect(handle.claimedInterfaces, isEmpty);
+        // Idempotent: a second release returns a completed Future without
+        // throwing — it must not displace an in-flight original exception
+        // from a finally block.
+        await iface.release();
+        await handle.close();
+      },
+    );
 
     test(
-      'release 后 dead 一切非传输访问同步 StateError（§8.1——含缓存 getter，0102）',
+      'after release dead: every non-transfer access throws StateError synchronously (cached getters included)',
       () async {
         debugBackend = FakeUsbBackend(devices: [_twoInterfaceDevice()]);
 
@@ -315,109 +342,121 @@ void main() {
       },
     );
 
-    test('release 后 submit 家族不进系统、完成侧以 Cancelled 模拟终结（§3.1.14）', () async {
-      debugBackend = FakeUsbBackend(devices: [_twoInterfaceDevice()]);
+    test(
+      'after release the submit family never reaches the system; completion side settles as simulated Cancelled',
+      () async {
+        debugBackend = FakeUsbBackend(devices: [_twoInterfaceDevice()]);
 
-      final handle = await (await listDevices()).single.open();
-      final iface = await handle.claimInterface(1);
-      final inEp = iface.endpoint(0x81) as UsbInEndpoint;
-      final outEp = iface.endpoint(0x02) as UsbOutEndpoint;
-      await iface.release();
+        final handle = await (await listDevices()).single.open();
+        final iface = await handle.claimInterface(1);
+        final inEp = iface.endpoint(0x81) as UsbInEndpoint;
+        final outEp = iface.endpoint(0x02) as UsbOutEndpoint;
+        await iface.release();
 
-      await expectLater(
-        inEp.submit(512),
-        throwsA(isA<UsbTransferCancelledException>()),
-      );
-      await expectLater(
-        inEp.read(512),
-        throwsA(isA<UsbTransferCancelledException>()),
-      );
-      await expectLater(
-        outEp.write(Uint8List(512)),
-        throwsA(isA<UsbTransferCancelledException>()),
-      );
-      await expectLater(
-        outEp.submitZlp(),
-        throwsA(isA<UsbTransferCancelledException>()),
-      );
-      // A newly subscribed stream joins the family: error-closed at subscription.
-      final events = <Object>[];
-      inEp.stream().listen(events.add, onError: events.add);
-      await pumpEventQueue();
-      expect(events.single, isA<UsbTransferCancelledException>());
-    });
+        await expectLater(
+          inEp.submit(512),
+          throwsA(isA<UsbTransferCancelledException>()),
+        );
+        await expectLater(
+          inEp.read(512),
+          throwsA(isA<UsbTransferCancelledException>()),
+        );
+        await expectLater(
+          outEp.write(Uint8List(512)),
+          throwsA(isA<UsbTransferCancelledException>()),
+        );
+        await expectLater(
+          outEp.submitZlp(),
+          throwsA(isA<UsbTransferCancelledException>()),
+        );
+        // A newly subscribed stream joins the family: error-closed at subscription.
+        final events = <Object>[];
+        inEp.stream().listen(events.add, onError: events.add);
+        await pumpEventQueue();
+        expect(events.single, isA<UsbTransferCancelledException>());
+      },
+    );
 
-    test('release 后句柄仍活：close 可调且必须调（两级显式契约）', () async {
-      debugBackend = FakeUsbBackend(devices: [_twoInterfaceDevice()]);
+    test(
+      'handle still alive after release: close is callable and required (two-level explicit contract)',
+      () async {
+        debugBackend = FakeUsbBackend(devices: [_twoInterfaceDevice()]);
 
-      final handle = await (await listDevices()).single.open();
-      final iface = await handle.claimInterface(0);
-      await iface.release();
+        final handle = await (await listDevices()).single.open();
+        final iface = await handle.claimInterface(0);
+        await iface.release();
 
-      expect(handle.claimedInterfaces, isEmpty);
-      await handle
-          .close(); // release does not replace close (pool/system handle reclamation belongs to close).
-    });
+        expect(handle.claimedInterfaces, isEmpty);
+        await handle
+            .close(); // release does not replace close (pool/system handle reclamation belongs to close).
+      },
+    );
   });
 
-  group('close 生命周期（async-semantics §8.2 / 剧本 §3.1.7·§3.1.14）', () {
-    test('close：幂等（二次不抛）+ 已 claim 接口随之死', () async {
-      debugBackend = FakeUsbBackend(devices: [_twoInterfaceDevice()]);
+  group('close lifecycle (async-semantics / scenario)', () {
+    test(
+      'close: idempotent (second call does not throw) + claimed interfaces die with it',
+      () async {
+        debugBackend = FakeUsbBackend(devices: [_twoInterfaceDevice()]);
 
-      final handle = await (await listDevices()).single.open();
-      final iface = await handle.claimInterface(1);
-      await handle.close();
+        final handle = await (await listDevices()).single.open();
+        final iface = await handle.claimInterface(1);
+        await handle.close();
 
-      await handle.close(); // Idempotent.
-      // The interface dies with the handle: non-transfer access StateError; release is a device-level operation — same.
-      expect(() => iface.descriptor, throwsStateError);
-      expect(() => iface.release(), throwsStateError);
-    });
+        await handle.close(); // Idempotent.
+        // The interface dies with the handle: non-transfer access StateError; release is a device-level operation — same.
+        expect(() => iface.descriptor, throwsStateError);
+        expect(() => iface.release(), throwsStateError);
+      },
+    );
 
-    test('close 后非传输使用同步 StateError（设备级操作族 + 同步成员）', () async {
-      final v = _vector('golden-winusb-demo-device');
-      debugBackend = FakeUsbBackend(devices: [fakeDeviceFromVector(v)]);
+    test(
+      'after close non-transfer use throws StateError synchronously (device-level operation family + synchronous members)',
+      () async {
+        final v = _vector('golden-winusb-demo-device');
+        debugBackend = FakeUsbBackend(devices: [fakeDeviceFromVector(v)]);
 
-      final handle = await (await listDevices()).single.open();
-      await handle.claimInterface(0);
-      await handle.close();
+        final handle = await (await listDevices()).single.open();
+        await handle.claimInterface(0);
+        await handle.close();
 
-      expect(() => handle.claimInterface(0), throwsStateError);
-      expect(() => handle.detachAndClaimInterface(0), throwsStateError);
-      expect(() => handle.claimedInterfaces, throwsStateError);
-      expect(
-        () => handle.getDescriptor(descriptorType: 2, descriptorIndex: 0),
-        throwsStateError,
-      );
-      expect(() => handle.getStringDescriptor(1), throwsStateError);
-      expect(() => handle.detachKernelDriver(0), throwsStateError);
-      expect(() => handle.attachKernelDriver(0), throwsStateError);
-      // The frozen guard on the transfer-family members takes precedence
-      // over any later placeholder (StateError here, not an
-      // UnimplementedError).
-      expect(() => handle.reset(), throwsStateError);
-      expect(() => handle.setConfiguration(1), throwsStateError);
-      expect(
-        () => handle.controlTransferIn(
-          UsbControlRequest(
-            type: UsbRequestType.standard,
-            recipient: UsbRecipient.device,
-            request: 0,
+        expect(() => handle.claimInterface(0), throwsStateError);
+        expect(() => handle.detachAndClaimInterface(0), throwsStateError);
+        expect(() => handle.claimedInterfaces, throwsStateError);
+        expect(
+          () => handle.getDescriptor(descriptorType: 2, descriptorIndex: 0),
+          throwsStateError,
+        );
+        expect(() => handle.getStringDescriptor(1), throwsStateError);
+        expect(() => handle.detachKernelDriver(0), throwsStateError);
+        expect(() => handle.attachKernelDriver(0), throwsStateError);
+        // The frozen guard on the transfer-family members takes precedence
+        // over any later placeholder (StateError here, not an
+        // UnimplementedError).
+        expect(() => handle.reset(), throwsStateError);
+        expect(() => handle.setConfiguration(1), throwsStateError);
+        expect(
+          () => handle.controlTransferIn(
+            UsbControlRequest(
+              type: UsbRequestType.standard,
+              recipient: UsbRecipient.device,
+              request: 0,
+            ),
+            2,
+            timeout: null,
           ),
-          2,
-          timeout: null,
-        ),
-        throwsStateError,
-      );
-      expect(() => handle.allocateBuffer(64), throwsStateError);
-      expect(() => handle.bufferStats, throwsStateError);
-      // Cached getters follow the same "dead throws on everything" rule.
-      expect(() => handle.deviceDescriptor, throwsStateError);
-      expect(() => handle.configurations, throwsStateError);
-      expect(() => handle.activeConfigurationNumber, throwsStateError);
-    });
+          throwsStateError,
+        );
+        expect(() => handle.allocateBuffer(64), throwsStateError);
+        expect(() => handle.bufferStats, throwsStateError);
+        // Cached getters follow the same "dead throws on everything" rule.
+        expect(() => handle.deviceDescriptor, throwsStateError);
+        expect(() => handle.configurations, throwsStateError);
+        expect(() => handle.activeConfigurationNumber, throwsStateError);
+      },
+    );
 
-    test('detach/attach 转发后端（0107 接线）', () async {
+    test('detach/attach forwards to the backend', () async {
       final v = _vector('golden-winusb-demo-device');
       final fakeDev = fakeDeviceFromVector(v);
       debugBackend = FakeUsbBackend(devices: [fakeDev]);
@@ -426,61 +465,72 @@ void main() {
       await handle.detachKernelDriver(1);
       await handle.attachKernelDriver(1);
 
-      expect(fakeDev.openedHandles.single.driverCalls, [
-        ('detach', 1),
-        ('attach', 1),
-      ], reason: '公开面到达后端（Linux 实义转发面；fake 记录面）');
+      expect(
+        fakeDev.openedHandles.single.driverCalls,
+        [('detach', 1), ('attach', 1)],
+        reason:
+            'public surface reaches the backend (real forwarding on Linux; the fake records it)',
+      );
       await handle.close();
     });
 
-    test('close 后端点 submit 家族以 Cancelled 模拟终结（不进系统）', () async {
-      debugBackend = FakeUsbBackend(devices: [_twoInterfaceDevice()]);
+    test(
+      'after close the endpoint submit family settles as simulated Cancelled (never reaches the system)',
+      () async {
+        debugBackend = FakeUsbBackend(devices: [_twoInterfaceDevice()]);
 
-      final handle = await (await listDevices()).single.open();
-      final iface = await handle.claimInterface(1);
-      final inEp = iface.endpoint(0x81) as UsbInEndpoint;
-      await handle.close();
+        final handle = await (await listDevices()).single.open();
+        final iface = await handle.claimInterface(1);
+        final inEp = iface.endpoint(0x81) as UsbInEndpoint;
+        await handle.close();
 
-      await expectLater(
-        inEp.submit(512),
-        throwsA(isA<UsbTransferCancelledException>()),
-      );
-      await expectLater(
-        inEp.read(512),
-        throwsA(isA<UsbTransferCancelledException>()),
-      );
-    });
+        await expectLater(
+          inEp.submit(512),
+          throwsA(isA<UsbTransferCancelledException>()),
+        );
+        await expectLater(
+          inEp.read(512),
+          throwsA(isA<UsbTransferCancelledException>()),
+        );
+      },
+    );
 
-    test('close 发起即冻结：close() 未 await 时窗口内到达的调用同规（mid-close）', () async {
-      debugBackend = FakeUsbBackend(devices: [_twoInterfaceDevice()]);
+    test(
+      'close frozen at initiation: calls arriving in the un-awaited close() window follow the same rule (mid-close)',
+      () async {
+        debugBackend = FakeUsbBackend(devices: [_twoInterfaceDevice()]);
 
-      final handle = await (await listDevices()).single.open();
-      final iface = await handle.claimInterface(1);
-      final inEp = iface.endpoint(0x81) as UsbInEndpoint;
+        final handle = await (await listDevices()).single.open();
+        final iface = await handle.claimInterface(1);
+        final inEp = iface.endpoint(0x81) as UsbInEndpoint;
 
-      final closing = handle
-          .close(); // Not awaited — the freeze takes effect at initiation (synchronous section).
-      await expectLater(
-        inEp.submit(512),
-        throwsA(isA<UsbTransferCancelledException>()),
-      );
-      expect(() => handle.claimInterface(0), throwsStateError);
-      await closing;
-    });
+        final closing = handle
+            .close(); // Not awaited — the freeze takes effect at initiation (synchronous section).
+        await expectLater(
+          inEp.submit(512),
+          throwsA(isA<UsbTransferCancelledException>()),
+        );
+        expect(() => handle.claimInterface(0), throwsStateError);
+        await closing;
+      },
+    );
   });
 
-  group('未打开设备 query*String 三态（剧本 §3.1.4）', () {
-    test('有效：金向量三串命中（临时 open + ep0 通道）', () async {
-      final v = _vector('golden-usb-flash-datatraveler-3.0');
-      debugBackend = FakeUsbBackend(devices: [fakeDeviceFromVector(v)]);
+  group('unopened-device query*String three states (scenario)', () {
+    test(
+      'valid: golden-vector three strings hit (temporary open + ep0 channel)',
+      () async {
+        final v = _vector('golden-usb-flash-datatraveler-3.0');
+        debugBackend = FakeUsbBackend(devices: [fakeDeviceFromVector(v)]);
 
-      final d = (await listDevices()).single;
-      expect(await d.queryManufacturerString(), 'Kingston');
-      expect(await d.queryProductString(), 'DataTraveler 3.0');
-      expect(await d.querySerialNumberString(), 'E0D55EA57B7B5B16');
-    });
+        final d = (await listDevices()).single;
+        expect(await d.queryManufacturerString(), 'Kingston');
+        expect(await d.queryProductString(), 'DataTraveler 3.0');
+        expect(await d.querySerialNumberString(), 'E0D55EA57B7B5B16');
+      },
+    );
 
-    test('无字符串索引：iXxx = 0 → null（不查询）', () async {
+    test('no string index: iXxx = 0 → null (no query issued)', () async {
       final v = _vector('synthetic-device-no-string-indices');
       debugBackend = FakeUsbBackend(devices: [fakeDeviceFromVector(v)]);
 
@@ -490,29 +540,35 @@ void main() {
       expect(await d.querySerialNumberString(), isNull);
     });
 
-    test('读取失败：索引在、串缺失 → 异常透传（有效索引同设备仍命中）', () async {
-      final v = _vector('golden-winusb-demo-device');
-      final patched = Uint8List.fromList(v.deviceDescriptor)
-        ..[14] = 9; // iManufacturer points at out-of-table index 9.
-      debugBackend = FakeUsbBackend(
-        devices: [
-          FakeDevice(
-            info: demoAnchor(nativeKey: 6).info,
-            descriptors: {(1, 0): patched, (2, 0): v.configurations.single.$2},
-            strings: v.strings, // Has 1/2/3, no 9.
-          ),
-        ],
-      );
+    test(
+      'read failure: index present, string missing → exception passed through (valid indexes on the same device still hit)',
+      () async {
+        final v = _vector('golden-winusb-demo-device');
+        final patched = Uint8List.fromList(v.deviceDescriptor)
+          ..[14] = 9; // iManufacturer points at out-of-table index 9.
+        debugBackend = FakeUsbBackend(
+          devices: [
+            FakeDevice(
+              info: demoAnchor(nativeKey: 6).info,
+              descriptors: {
+                (1, 0): patched,
+                (2, 0): v.configurations.single.$2,
+              },
+              strings: v.strings, // Has 1/2/3, no 9.
+            ),
+          ],
+        );
 
-      final d = (await listDevices()).single;
-      await expectLater(
-        d.queryManufacturerString(),
-        throwsA(isA<UsbStallException>()),
-      );
-      expect(await d.queryProductString(), 'WinUSB Demo Device');
-    });
+        final d = (await listDevices()).single;
+        await expectLater(
+          d.queryManufacturerString(),
+          throwsA(isA<UsbStallException>()),
+        );
+        expect(await d.queryProductString(), 'WinUSB Demo Device');
+      },
+    );
 
-    test('查询中设备拔出：Disconnected 兜底', () async {
+    test('device unplugged mid-query: Disconnected fallback', () async {
       final device = fakeDeviceFromVector(
         _vector('golden-usb-flash-datatraveler-3.0'),
       );
@@ -528,7 +584,7 @@ void main() {
     });
   });
 
-  group('句柄侧字符串读取畸形包装（0146 立桶 → 0156 句柄侧分型）', () {
+  group('handle-side malformed wrapping for string reads', () {
     // Same injection technique as the query-side S5 group: malformed
     // answers are injected as raw (3, index) bytes. The handle's two read
     // paths surface malformed answers as UsbInvalidDescriptorException (a
@@ -538,7 +594,7 @@ void main() {
     // this wrapper.
 
     test(
-      'getStringDescriptor：畸形 string 应答 → UsbInvalidDescriptorException（0156 换型）',
+      'getStringDescriptor: malformed string answer → UsbInvalidDescriptorException',
       () async {
         final v = _vector('golden-usb-flash-datatraveler-3.0');
         debugBackend = FakeUsbBackend(
@@ -565,7 +621,7 @@ void main() {
             isA<UsbInvalidDescriptorException>().having(
               (e) => e.message,
               'message',
-              contains('字符串描述符'),
+              contains('string descriptor'),
             ),
           ),
         );
@@ -574,7 +630,7 @@ void main() {
     );
 
     test(
-      'getStringDescriptorSupportedLanguages：畸形 LANGID 应答 → UsbInvalidDescriptorException',
+      'getStringDescriptorSupportedLanguages: malformed LANGID answer → UsbInvalidDescriptorException',
       () async {
         final v = _vector('golden-usb-flash-datatraveler-3.0');
         debugBackend = FakeUsbBackend(
@@ -609,41 +665,46 @@ void main() {
       },
     );
 
-    test('0156 分型直系：句柄畸形被 UsbException 接住、不被 UsbUnknownException 接住', () async {
-      // Behavior-level reverse assertion: a change in the catch face is
-      // the breaking-change pin — on UsbUnknownException no longer
-      // intercepts (not its subtype after the retype), on UsbException
-      // still catches, and the runtime type is exactly the new type.
-      final v = _vector('golden-usb-flash-datatraveler-3.0');
-      debugBackend = FakeUsbBackend(
-        devices: [
-          FakeDevice(
-            info: demoAnchor(nativeKey: 9).info,
-            descriptors: {
-              (1, 0): v.deviceDescriptor,
-              (2, 0): v.configurations.single.$2,
-              (3, 1): Uint8List.fromList([
-                0x02,
-                0x01,
-              ]), // Same injection as above: type not 3.
-            },
-            strings: v.strings,
-          ),
-        ],
-      );
+    test(
+      'handle-side malformed answers caught by UsbException, not by UsbUnknownException',
+      () async {
+        // Behavior-level reverse assertion: a change in the catch face is
+        // the breaking-change pin — on UsbUnknownException no longer
+        // intercepts (not its subtype after the retype), on UsbException
+        // still catches, and the runtime type is exactly the new type.
+        final v = _vector('golden-usb-flash-datatraveler-3.0');
+        debugBackend = FakeUsbBackend(
+          devices: [
+            FakeDevice(
+              info: demoAnchor(nativeKey: 9).info,
+              descriptors: {
+                (1, 0): v.deviceDescriptor,
+                (2, 0): v.configurations.single.$2,
+                (3, 1): Uint8List.fromList([
+                  0x02,
+                  0x01,
+                ]), // Same injection as above: type not 3.
+              },
+              strings: v.strings,
+            ),
+          ],
+        );
 
-      final handle = await (await listDevices()).single.open();
-      Object? caught;
-      try {
-        await handle.getStringDescriptor(1);
-        fail('畸形应答必以 Future 错误终结');
-      } on UsbUnknownException {
-        fail('0156 换型后句柄畸形不再入 Unknown 桶（未发布窗口合法破坏）');
-      } on UsbException catch (e) {
-        caught = e;
-      }
-      expect(caught, isA<UsbInvalidDescriptorException>());
-      await handle.close();
-    });
+        final handle = await (await listDevices()).single.open();
+        Object? caught;
+        try {
+          await handle.getStringDescriptor(1);
+          fail('a malformed answer must settle as a Future error');
+        } on UsbUnknownException {
+          fail(
+            'after the retype, handle-side malformed answers no longer land in the Unknown bucket (a legal break in the unreleased window)',
+          );
+        } on UsbException catch (e) {
+          caught = e;
+        }
+        expect(caught, isA<UsbInvalidDescriptorException>());
+        await handle.close();
+      },
+    );
   });
 }

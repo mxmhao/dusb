@@ -28,10 +28,9 @@ import 'package:dusb/dusb.dart';
 /// console).
 typedef ProbeLog = void Function(String line);
 
-void _pass(ProbeLog log, String what) =>
-    log('dusb-probe[android0140] PASS $what');
+void _pass(ProbeLog log, String what) => log('dusb-probe PASS $what');
 void _fail(ProbeLog log, String what, Object e) =>
-    log('dusb-probe[android0140] FAIL $what —— $e');
+    log('dusb-probe FAIL $what — $e');
 
 /// P0 + P1 prerequisites + the full-surface lite main chain (fd = the
 /// application layer's UsbManager handover product).
@@ -62,38 +61,41 @@ Future<bool> runAndroidFromFdProbe(int fd, {required ProbeLog log}) async {
     }
   }
 
-  log('dusb-probe[android0140] === 批首跑：红四项 + 全要素 lite ===');
+  log('dusb-probe === batch run: four red items + full-surface lite ===');
 
   // P0 + the open main chain: fd takeover + descriptor tree (fd blob
   // read) + GET_CONFIGURATION (ep0 control transfer + userland Timer)
   // + speed snapshot (GET_SPEED ioctl; kernel <6.3 downgrades to
   // unknown, still PASS — the snapshot semantics are what matters).
   final handle = await UsbDeviceHandle.openFromFd(fd);
-  _pass(log, 'P0 符号面 + openFromFd 采用（fd=$fd）');
+  _pass(log, 'P0 symbol surface + openFromFd adoption (fd=\$fd)');
   step(
-    '描述符树（vendorId=0x${handle.deviceDescriptor.vendorId.toRadixString(16)} '
-    'configurations=${handle.configurations.length}）',
+    'descriptor tree (vendorId=0x${handle.deviceDescriptor.vendorId.toRadixString(16)} '
+    'configurations=${handle.configurations.length})',
     () => handle.deviceDescriptor,
   );
   step(
-    'activeConfigurationNumber=${handle.activeConfigurationNumber}（GET_CONFIGURATION）',
+    'activeConfigurationNumber=${handle.activeConfigurationNumber} (GET_CONFIGURATION)',
     () => handle.activeConfigurationNumber,
   );
   log(
-    'dusb-probe[android0140] speed=${handle.speed}（GET_SPEED 快照；unknown = 内核 <v6.3 或不可得）',
+    'dusb-probe speed=${handle.speed} (GET_SPEED snapshot; unknown = kernel <v6.3, or unavailable)',
   );
 
   // Full-surface lite: LANGID + string descriptors (ep0 two-phase read).
-  await stepAsync('LANGID 列表（getStringDescriptorSupportedLanguages）', () async {
-    final langs = await handle.getStringDescriptorSupportedLanguages(
-      timeout: const Duration(seconds: 2),
-    );
-    return Uint8List(langs.length);
-  });
+  await stepAsync(
+    'LANGID list (getStringDescriptorSupportedLanguages)',
+    () async {
+      final langs = await handle.getStringDescriptorSupportedLanguages(
+        timeout: const Duration(seconds: 2),
+      );
+      return Uint8List(langs.length);
+    },
+  );
   final desc = handle.deviceDescriptor;
   if (desc.manufacturerStringIndex > 0) {
     await stepAsync(
-      '字符串描述符（iManufacturer=${desc.manufacturerStringIndex}）',
+      'string descriptor (iManufacturer=${desc.manufacturerStringIndex})',
       () async {
         final s = await handle.getStringDescriptor(
           desc.manufacturerStringIndex,
@@ -107,7 +109,7 @@ Future<bool> runAndroidFromFdProbe(int fd, {required ProbeLog log}) async {
   // P1 + P2: claim (helper round trip) → endpoint discovery → mmap
   // pool → bidirectional bulk (pump spawn + completion reclaim).
   final iface = await handle.claimInterface(0);
-  _pass(log, 'P1a claim 接口 0（控制面 helper isolate 往返）');
+  _pass(log, 'P1a claim interface 0 (control-plane helper isolate round trip)');
 
   // Endpoint auto-discovery (descriptor-driven first bidirectional bulk
   // pair; no hardcoding).
@@ -122,13 +124,13 @@ Future<bool> runAndroidFromFdProbe(int fd, {required ProbeLog log}) async {
     }
   }
   log(
-    'dusb-probe[android0140] bulk 端点：IN=0x${epIn?.endpointAddress.toRadixString(16) ?? '无'} '
-    'OUT=0x${epOut?.endpointAddress.toRadixString(16) ?? '无'}',
+    'dusb-probe bulk endpoints: IN=0x${epIn?.endpointAddress.toRadixString(16) ?? 'none'} '
+    'OUT=0x${epOut?.endpointAddress.toRadixString(16) ?? 'none'}',
   );
 
   // P2: mmap DMA pool (allocateBuffer → mmap slot factory; isZeroCopy
   // verified on hardware).
-  await stepAsync('P2 mmap DMA 池（isZeroCopy + bufferStats）', () async {
+  await stepAsync('P2 mmap DMA pool (isZeroCopy + bufferStats)', () async {
     final buf = handle.allocateBuffer(4096);
     try {
       buf.bytes.setAll(0, List.filled(64, 0xA5));
@@ -147,7 +149,7 @@ Future<bool> runAndroidFromFdProbe(int fd, {required ProbeLog log}) async {
   if (inDesc != null) {
     final ep = iface.endpoint(inDesc.endpointAddress) as UsbInEndpoint;
     await stepAsync(
-      'P1b bulk IN 读（端点 0x${inDesc.endpointAddress.toRadixString(16)}）',
+      'P1b bulk IN read (endpoint 0x${inDesc.endpointAddress.toRadixString(16)})',
       () async {
         final got = await ep.read(
           inDesc.maxPacketSize * 4,
@@ -161,7 +163,7 @@ Future<bool> runAndroidFromFdProbe(int fd, {required ProbeLog log}) async {
   if (outDesc != null) {
     final ep = iface.endpoint(outDesc.endpointAddress) as UsbOutEndpoint;
     await stepAsync(
-      'P1b bulk OUT 写（端点 0x${outDesc.endpointAddress.toRadixString(16)}）',
+      'P1b bulk OUT write (endpoint 0x${outDesc.endpointAddress.toRadixString(16)})',
       () async {
         return await ep.write(
           Uint8List.fromList(List.filled(outDesc.maxPacketSize, 0x5A)),
@@ -194,7 +196,9 @@ Future<bool> runAndroidFromFdProbe(int fd, {required ProbeLog log}) async {
   // with the disconnect family under either firmware shape, and window
   // exhaustion is the single deadline FAIL.
   if (inDesc != null) {
-    log('dusb-probe[android0140] >>> 人工步骤：120s 内拔掉锚的 USB 线（循环读至失败）');
+    log(
+      'dusb-probe >>> manual step: unplug the anchor USB cable within 120s (loop reads until failure)',
+    );
     final ep = iface.endpoint(inDesc.endpointAddress) as UsbInEndpoint;
     final deadline = DateTime.now().add(const Duration(seconds: 120));
     // Throttled summary (one line per second): a streaming firmware
@@ -208,7 +212,7 @@ Future<bool> runAndroidFromFdProbe(int fd, {required ProbeLog log}) async {
     void heartbeat(String message) {
       final now = DateTime.now();
       if (now.difference(lastReport) >= const Duration(seconds: 1)) {
-        log('dusb-probe[android0140]   $message');
+        log('dusb-probe   $message');
         lastReport = now;
       }
     }
@@ -217,7 +221,11 @@ Future<bool> runAndroidFromFdProbe(int fd, {required ProbeLog log}) async {
       while (true) {
         if (DateTime.now().isAfter(deadline)) {
           allPass = false;
-          _fail(log, '拔线断连（120s 窗内未见断连）', 'timeout');
+          _fail(
+            log,
+            'unplug disconnect (no disconnect within the 120s window)',
+            'timeout',
+          );
           break;
         }
         try {
@@ -227,46 +235,48 @@ Future<bool> runAndroidFromFdProbe(int fd, {required ProbeLog log}) async {
           );
           rounds++;
           bytes += got.length;
-          heartbeat('在流读 $rounds 轮 / $bytes 字节——继续等拔线');
+          heartbeat(
+            'streaming: $rounds rounds / $bytes bytes — still waiting for the unplug',
+          );
         } on UsbTimeoutException {
           waits++;
-          heartbeat('静默在等（超时 $waits 轮）——随时拔线');
+          heartbeat('silent wait (timeout round #$waits) — unplug anytime');
         }
       }
     } on UsbTransferDisconnectedException {
       _pass(
         log,
-        '拔线断连【提交侧相位】-ENODEV → UsbTransferDisconnectedException；'
-        '拔线前共读 $rounds 轮 / $bytes 字节、超时等待 $waits 轮',
+        'unplug disconnect [submission-side phase] -ENODEV → '
+        'UsbTransferDisconnectedException; before the unplug: $rounds rounds / '
+        '$bytes bytes read, $waits timeout waits',
       );
     } on UsbFaultException catch (e) {
       _pass(
         log,
-        '拔线断连【完成侧相位】链路码 → UsbFaultException（$e——'
-        '码值不可判连的正判形态，§5.1.3 表注）；拔线前共读 $rounds 轮 / '
-        '$bytes 字节、超时等待 $waits 轮',
+        'unplug disconnect [completion-side phase] link code → '
+        'UsbFaultException ($e — the correct classification when the code '
+        'value alone cannot attribute); before the unplug: $rounds rounds / '
+        '$bytes bytes read, $waits timeout waits',
       );
     } catch (e) {
       allPass = false;
       _fail(
         log,
-        '拔线断连（预期两相位之一：UsbTransferDisconnectedException / UsbFaultException）',
+        'unplug disconnect (expected one of the two phases: UsbTransferDisconnectedException / UsbFaultException)',
         e,
       );
     }
   } else {
-    log('dusb-probe[android0140] SKIP 拔线断连（无 bulk IN 端点）');
+    log('dusb-probe SKIP unplug disconnect (no bulk IN endpoint)');
   }
 
   // close teardown (fd closed = the handover loop closed; close must
   // still be called after disconnect — the reclamation duty).
-  await stepAsync('close 收口（fd 关闭 + 池回收）', () async {
+  await stepAsync('close teardown (fd closed + pool reclaimed)', () async {
     await handle.close();
     return Uint8List(0);
   });
 
-  log(
-    'dusb-probe[android0140] === 汇总：${allPass ? 'ALL PASS' : 'HAS FAIL'} ===',
-  );
+  log('dusb-probe === summary: ${allPass ? 'ALL PASS' : 'HAS FAIL'} ===');
   return allPass;
 }

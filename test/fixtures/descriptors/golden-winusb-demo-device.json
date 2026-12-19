@@ -2,7 +2,7 @@
   "name": "golden-winusb-demo-device",
   "provenance": {
     "kind": "golden",
-    "origin": "Win 锚形状占位（vendor-specific 0xff 接口 + driver=WinUSB，lsusb golden 覆盖 (driver) 行用）——字节按 bin/dusb.dart --demo 锚样本形状同构构造；真实 WinUSB 设备型号待定（testing §6.2 暂不采购裁定）",
+    "origin": "Windows anchor-shape placeholder (vendor-specific 0xff interface + driver=WinUSB, used to cover the lsusb golden (driver) line) — bytes constructed to match the shape of the bin/dusb.dart --demo anchor sample; a real WinUSB device model is still TBD (deferred ruling: no device procurement for now)",
     "vid": "1234",
     "pid": "5678",
     "platform": "demo"

@@ -3,7 +3,7 @@
   "provenance": {
     "kind": "synthetic",
     "boundary": "zero-pad-tail",
-    "origin": "合法双条（同 BOS 形态）后接 4 字节零填充尾（bLength=0 < 2，无法指向下一条）——坏尾分支二含零填充形态：宽松停不抛，产出前两条"
+    "origin": "Two valid entries (same BOS shape) followed by a 4-byte zero-pad tail (bLength=0 < 2, cannot point to a next entry) — bad-tail variant with zero padding: lenient stop without throwing, yields the first two entries"
   },
   "blob": "05 0F 0C 00 02 07 10 02 00 00 00 00 00 00 00 00",
   "expect": [

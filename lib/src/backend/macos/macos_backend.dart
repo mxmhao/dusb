@@ -196,7 +196,11 @@ class MacOsBackend implements UsbBackend {
       // generation stays in the slot; no automatic respawn.
       finalizeIo((_) => true, BackendTransferError.other);
       purgeGated((_) => true);
-      _failAllQueuedWatches(StateError('dusb：事件泵孵化失败，hotplug 注册不可用'));
+      _failAllQueuedWatches(
+        StateError(
+          'dusb: event pump spawn failed; hotplug registration unavailable',
+        ),
+      );
     },
     onIdleShutdown: _onPumpIdleShutdown,
   );
@@ -217,7 +221,11 @@ class MacOsBackend implements UsbBackend {
   /// presupposes in-flight transfers settled — a gated submission then
   /// is an orchestration violation, settled cancelled defensively).
   void _onPumpIdleShutdown() {
-    _failAllQueuedWatches(StateError('dusb：事件泵已熄火（活动源归零），hotplug 注册不可用'));
+    _failAllQueuedWatches(
+      StateError(
+        'dusb: event pump has gone dark (active sources at zero); hotplug registration unavailable',
+      ),
+    );
     finalizeIo((_) => true, BackendTransferError.cancelled);
     purgeGated((_) => true);
   }
@@ -687,7 +695,7 @@ class MacOsBackend implements UsbBackend {
     final dict = ioServiceMatching(namePtr);
     calloc.free(namePtr);
     if (dict == nullptr) {
-      throw UsbUnknownException('dusb：IOServiceMatching("$className") 失败');
+      throw UsbUnknownException('dusb: IOServiceMatching("$className") failed');
     }
     final iter = calloc<Uint32>();
     try {
@@ -695,8 +703,8 @@ class MacOsBackend implements UsbBackend {
       // The dict's +1 was consumed by this call — no CFRelease.
       if (kr != kIOReturnSuccess) {
         throw UsbUnknownException(
-          'dusb：IOServiceGetMatchingServices 失败'
-          '（IOReturn 0x${kr.toRadixString(16)}）',
+          'dusb: IOServiceGetMatchingServices failed '
+          '(IOReturn 0x${kr.toRadixString(16)})',
           osErrorCode: kr,
         );
       }
@@ -725,7 +733,7 @@ class MacOsBackend implements UsbBackend {
   @override
   Future<BackendFdAdoption> openDeviceFromFd(int fd) async {
     throw UnsupportedError(
-      'dusb：openFromFd 仅 Linux / Android 支持（macOS 无 usbfs fd 形态，0140）',
+      'dusb: openFromFd is Linux / Android only (macOS has no usbfs fd form)',
     );
   }
 
@@ -794,8 +802,8 @@ class MacOsBackend implements UsbBackend {
     final service = _findServiceByRegistryId(id.nativeKey);
     if (service == null) {
       throw UsbDisconnectedException(
-        'dusb：设备不在枚举面（registry entry ID '
-        '0x${id.nativeKey.toRadixString(16)}——已拔出或重枚举）',
+        'dusb: device not in the enumeration face (registry entry ID '
+        '0x${id.nativeKey.toRadixString(16)} — unplugged or re-enumerated)',
       );
     }
     return service;
@@ -944,7 +952,9 @@ class MacOsBackend implements UsbBackend {
       // channel).
       _registerWatchIoKit(watch, pump);
     } else if (_pumpFailed) {
-      throw StateError('dusb：事件泵孵化失败，hotplug 注册不可用');
+      throw StateError(
+        'dusb: event pump spawn failed; hotplug registration unavailable',
+      );
     } else {
       // Pump incubating: queue for registration on ready (arrival
       // events before readiness do not exist anyway — the incremental
@@ -969,7 +979,7 @@ class MacOsBackend implements UsbBackend {
     if (!watch.active) return; // cancel beat registration — plain exit
     final port = ioNotificationPortCreate(kIOMainPortDefault);
     if (port == nullptr) {
-      _failWatch(watch, StateError('dusb：IONotificationPortCreate 失败'));
+      _failWatch(watch, StateError('dusb: IONotificationPortCreate failed'));
       return;
     }
     try {
@@ -1041,8 +1051,8 @@ class MacOsBackend implements UsbBackend {
       );
       if (kr != kIOReturnSuccess) {
         throw StateError(
-          'dusb：IOServiceAddMatchingNotification 失败'
-          '（IOReturn 0x${(kr & 0xffffffff).toRadixString(16)}）',
+          'dusb: IOServiceAddMatchingNotification failed '
+          '(IOReturn 0x${(kr & 0xffffffff).toRadixString(16)})',
         );
       }
       // Drain the armed iterator: existing devices are silently let go
@@ -1095,7 +1105,9 @@ class MacOsBackend implements UsbBackend {
     // boundaries passed, so the release is safe.
     finalizeControl(
       (_) => true,
-      UsbTransferCancelledException('dusb：后端拆除——在飞控制传输收尾终结'),
+      UsbTransferCancelledException(
+        'dusb: backend teardown — in-flight control transfers settle at teardown',
+      ),
     );
     finalizeIo((_) => true, BackendTransferError.cancelled);
     purgeGated((_) => true);

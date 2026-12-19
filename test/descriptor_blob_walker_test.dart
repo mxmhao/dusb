@@ -25,36 +25,48 @@ void main() {
 
   /// Reconcile against hand-written ground truth (count + three fields).
   void expectItems(List<UsbRawDescriptor> got, WalkerVector v) {
-    expect(got.length, v.expect.length, reason: '${v.name}: 条目数');
+    expect(got.length, v.expect.length, reason: '${v.name}: entry count');
     for (var i = 0; i < v.expect.length; i++) {
       expect(
         got[i].descriptorType,
         v.expect[i].descriptorType,
-        reason: '${v.name}: 条目 $i descriptorType',
+        reason: '${v.name}: entry $i descriptorType',
       );
       expect(
         got[i].length,
         v.expect[i].length,
-        reason: '${v.name}: 条目 $i length',
+        reason: '${v.name}: entry $i length',
       );
-      expect(got[i].bytes, v.expect[i].bytes, reason: '${v.name}: 条目 $i bytes');
+      expect(
+        got[i].bytes,
+        v.expect[i].bytes,
+        reason: '${v.name}: entry $i bytes',
+      );
     }
   }
 
-  test('向量家族覆盖面钉：正路径双条 + 三坏尾 + 全坏 + 孤尾 + 空 blob', () {
-    expect(vectors, hasLength(8));
-    expect(vectors.map((v) => v.boundary).toSet(), {
-      'positive', // x2 (BOS / vendor: same class, different vectors)
-      'zero-pad-tail',
-      'blength-one',
-      'blength-out-of-bounds',
-      'all-broken',
-      'stray-tail',
-      'empty',
-    }, reason: '0144 验收点名的边界家族须齐（positive 两向量同界别）');
-  });
+  test(
+    'vector family coverage pinned: two positive entries + three bad tails + all-broken + stray tail + empty blob',
+    () {
+      expect(vectors, hasLength(8));
+      expect(
+        vectors.map((v) => v.boundary).toSet(),
+        {
+          'positive', // x2 (BOS / vendor: same class, different vectors)
+          'zero-pad-tail',
+          'blength-one',
+          'blength-out-of-bounds',
+          'all-broken',
+          'stray-tail',
+          'empty',
+        },
+        reason:
+            'the boundary family named at acceptance must be complete (the two positive vectors share one boundary class)',
+      );
+    },
+  );
 
-  test('正路径：BOS 双 descriptor 恰好取尽', () {
+  test('positive path: the two BOS descriptors consumed exactly', () {
     final v = vectorNamed('walker-bos-two-descriptors');
     final got = parseDescriptorBlob(v.blob);
     expectItems(got, v);
@@ -63,90 +75,124 @@ void main() {
     expect(() => got.add(got.first), throwsUnsupportedError);
   });
 
-  test('正路径：vendor blob——类型 0xFF 与非标长度不解读直取', () {
-    final v = vectorNamed('walker-vendor-two-descriptors');
-    expectItems(parseDescriptorBlob(v.blob), v);
-  });
+  test(
+    'positive path: vendor blob — type 0xFF and nonstandard lengths taken verbatim without interpretation',
+    () {
+      final v = vectorNamed('walker-vendor-two-descriptors');
+      expectItems(parseDescriptorBlob(v.blob), v);
+    },
+  );
 
-  test('bytes = blob 独立拷贝（取后改写 blob 不回渗）', () {
-    final v = vectorNamed('walker-bos-two-descriptors');
-    final blob = Uint8List.fromList(v.blob);
-    final got = parseDescriptorBlob(blob);
-    blob[0] = 0xAA;
-    expect(got.first.bytes[0], 0x05, reason: '条目 bytes 为拷贝非视图');
-  });
+  test(
+    'bytes = an independent copy of the blob (rewriting the blob afterwards does not bleed through)',
+    () {
+      final v = vectorNamed('walker-bos-two-descriptors');
+      final blob = Uint8List.fromList(v.blob);
+      final got = parseDescriptorBlob(blob);
+      blob[0] = 0xAA;
+      expect(
+        got.first.bytes[0],
+        0x05,
+        reason: 'entry bytes are a copy, not a view',
+      );
+    },
+  );
 
-  test('坏尾·零填充尾（bLength = 0）：终止迭代不抛', () {
-    final v = vectorNamed('walker-zero-pad-tail');
-    expectItems(parseDescriptorBlob(v.blob), v);
-  });
+  test(
+    'bad tail · zero-pad tail (bLength = 0): iteration terminates without throwing',
+    () {
+      final v = vectorNamed('walker-zero-pad-tail');
+      expectItems(parseDescriptorBlob(v.blob), v);
+    },
+  );
 
-  test('坏尾·bLength = 1（非零 < 2）：终止迭代不抛', () {
-    final v = vectorNamed('walker-blength-one');
-    expectItems(parseDescriptorBlob(v.blob), v);
-  });
+  test(
+    'bad tail · bLength = 1 (nonzero < 2): iteration terminates without throwing',
+    () {
+      final v = vectorNamed('walker-blength-one');
+      expectItems(parseDescriptorBlob(v.blob), v);
+    },
+  );
 
-  test('坏尾·bLength 越剩余界（中途截断）：终止不抛、部分进度保留', () {
-    final v = vectorNamed('walker-blength-out-of-bounds');
-    expectItems(parseDescriptorBlob(v.blob), v);
-  });
+  test(
+    'bad tail · bLength beyond the remaining bound (mid-stream truncation): terminates without throwing, partial progress kept',
+    () {
+      final v = vectorNamed('walker-blength-out-of-bounds');
+      expectItems(parseDescriptorBlob(v.blob), v);
+    },
+  );
 
-  test('全坏（首条越界）→ 空表', () {
+  test('all-broken (first entry out of bounds) → empty list', () {
     final v = vectorNamed('walker-all-broken');
     expectItems(parseDescriptorBlob(v.blob), v);
     expect(parseDescriptorBlob(v.blob), isEmpty);
   });
 
-  test('残尾 < 2（孤字节）：静默终止不抛', () {
+  test('stray tail < 2 (lone byte): silent termination without throwing', () {
     final v = vectorNamed('walker-stray-single-byte');
     expectItems(parseDescriptorBlob(v.blob), v);
   });
 
-  test('空 blob → 空表', () {
+  test('empty blob → empty list', () {
     final v = vectorNamed('walker-empty');
     expectItems(parseDescriptorBlob(v.blob), v);
     expect(parseDescriptorBlob(v.blob), isEmpty);
   });
 
-  group('坏尾打点面（nusb `warn!` 的 debug_hints 一次性对位）', () {
-    test('bLength<2 分支：一次性提示（零填充尾载体）', () {
-      parseDescriptorBlob(vectorNamed('walker-zero-pad-tail').blob);
-      expect(debugHintLog, contains('descriptor-blength-too-small'));
-      // One-shot semantics: repeated walks do not log again.
-      parseDescriptorBlob(vectorNamed('walker-zero-pad-tail').blob);
-      expect(
-        debugHintLog.where((k) => k == 'descriptor-blength-too-small'),
-        hasLength(1),
-      );
-    });
+  group(
+    'bad-tail logging face (one-shot debug_hints parity with nusb `warn!`)',
+    () {
+      test('bLength<2 branch: one-shot hint (zero-pad-tail carrier)', () {
+        parseDescriptorBlob(vectorNamed('walker-zero-pad-tail').blob);
+        expect(debugHintLog, contains('descriptor-blength-too-small'));
+        // One-shot semantics: repeated walks do not log again.
+        parseDescriptorBlob(vectorNamed('walker-zero-pad-tail').blob);
+        expect(
+          debugHintLog.where((k) => k == 'descriptor-blength-too-small'),
+          hasLength(1),
+        );
+      });
 
-    test('bLength<2 分支非零形态（bLength=1）同键打点', () {
-      parseDescriptorBlob(vectorNamed('walker-blength-one').blob);
-      expect(debugHintLog, contains('descriptor-blength-too-small'));
-    });
-
-    test('越界分支：一次性提示（中途截断与全坏共享键）', () {
-      parseDescriptorBlob(vectorNamed('walker-blength-out-of-bounds').blob);
-      expect(debugHintLog, contains('descriptor-blength-out-of-bounds'));
-      // The all-broken vector shares the branch — the one-shot key stays
-      // single.
-      parseDescriptorBlob(vectorNamed('walker-all-broken').blob);
-      expect(
-        debugHintLog.where((k) => k == 'descriptor-blength-out-of-bounds'),
-        hasLength(1),
+      test(
+        'bLength<2 branch, nonzero shape (bLength=1): logs under the same key',
+        () {
+          parseDescriptorBlob(vectorNamed('walker-blength-one').blob);
+          expect(debugHintLog, contains('descriptor-blength-too-small'));
+        },
       );
-    });
 
-    test('静默面：正路径 / 残尾<2 / 空 blob 零打点', () {
-      parseDescriptorBlob(vectorNamed('walker-bos-two-descriptors').blob);
-      parseDescriptorBlob(vectorNamed('walker-vendor-two-descriptors').blob);
-      parseDescriptorBlob(vectorNamed('walker-stray-single-byte').blob);
-      parseDescriptorBlob(vectorNamed('walker-empty').blob);
-      expect(
-        debugHintLog.where((k) => k.startsWith('descriptor-')),
-        isEmpty,
-        reason: '残尾<2 分支 nusb 无 warn——对位保持静默；正路径与空 blob 无坏尾',
+      test(
+        'out-of-bounds branch: one-shot hint (mid-stream truncation and all-broken share the key)',
+        () {
+          parseDescriptorBlob(vectorNamed('walker-blength-out-of-bounds').blob);
+          expect(debugHintLog, contains('descriptor-blength-out-of-bounds'));
+          // The all-broken vector shares the branch — the one-shot key stays
+          // single.
+          parseDescriptorBlob(vectorNamed('walker-all-broken').blob);
+          expect(
+            debugHintLog.where((k) => k == 'descriptor-blength-out-of-bounds'),
+            hasLength(1),
+          );
+        },
       );
-    });
-  });
+
+      test(
+        'silent face: positive paths / stray tail < 2 / empty blob log nothing',
+        () {
+          parseDescriptorBlob(vectorNamed('walker-bos-two-descriptors').blob);
+          parseDescriptorBlob(
+            vectorNamed('walker-vendor-two-descriptors').blob,
+          );
+          parseDescriptorBlob(vectorNamed('walker-stray-single-byte').blob);
+          parseDescriptorBlob(vectorNamed('walker-empty').blob);
+          expect(
+            debugHintLog.where((k) => k.startsWith('descriptor-')),
+            isEmpty,
+            reason:
+                'the stray-tail < 2 branch has no nusb warn — parity keeps it silent; positive paths and the empty blob have no bad tail',
+          );
+        },
+      );
+    },
+  );
 }

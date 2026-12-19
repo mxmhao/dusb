@@ -85,7 +85,7 @@ openBackendDeviceExposingBackendForTesting(
 /// side.
 Future<UsbDeviceHandle> openFromFdImpl(int fd) async {
   if (fd < 0) {
-    throw ArgumentError.value(fd, 'fd', '文件描述符不得为负');
+    throw ArgumentError.value(fd, 'fd', 'file descriptor must not be negative');
   }
   final backend = ensureBackend();
   final adoption = await backend.openDeviceFromFd(fd);
@@ -307,7 +307,9 @@ class _DeviceHandle implements UsbDeviceHandle {
       }
     } on FormatException catch (e) {
       backendHandle.dispose();
-      throw UsbUnknownException('dusb：设备描述符树畸形，open 失败——$e');
+      throw UsbUnknownException(
+        'dusb: malformed device descriptor tree, open failed — $e',
+      );
     } catch (e) {
       backendHandle.dispose();
       rethrow;
@@ -410,8 +412,8 @@ class _DeviceHandle implements UsbDeviceHandle {
     for (final iface in List.of(_claims)) {
       iface._shutdownAllPipelines(
         UsbTransferInvalidatedException(
-          'dusb：在飞期间句柄因 $cause 废 IO——管道死于其传输的终结类型'
-          '（async-semantics §6.6/§6.8，0072）',
+          'dusb: handle IO invalidated by $cause while transfers were in '
+          'flight — pipelines die with their transfers\' terminal type',
         ),
       );
       iface._killByInvalidation();
@@ -428,8 +430,8 @@ class _DeviceHandle implements UsbDeviceHandle {
   /// operation the affected caller may know nothing about).
   Future<T> _invalidatedError<T>(String what) => Future<T>.error(
     UsbHandleInvalidatedException(
-      'dusb：$what 不进入系统——句柄已因 ${_invalidatedCause.isEmpty ? 'reset/setConfiguration' : _invalidatedCause} 废 IO'
-      '（async-semantics §6.6/§6.8，0072），以 HandleInvalidated 终结',
+      'dusb: $what never reaches the system — handle IO was invalidated by '
+      '${_invalidatedCause.isEmpty ? 'reset/setConfiguration' : _invalidatedCause}',
     ),
   );
 
@@ -501,7 +503,11 @@ class _DeviceHandle implements UsbDeviceHandle {
       // Index 0 is the LANGID query in the protocol, not a string —
       // surface the argument error early ("no string index" is the
       // caller's business, visible as index 0 without querying).
-      throw ArgumentError.value(stringIndex, 'stringIndex', '0 不是字符串索引');
+      throw ArgumentError.value(
+        stringIndex,
+        'stringIndex',
+        '0 is not a string index',
+      );
     }
     // Malformed-descriptor wrapping (handle side:
     // UsbInvalidDescriptorException; the query family and open chain
@@ -516,7 +522,9 @@ class _DeviceHandle implements UsbDeviceHandle {
       try {
         return parseStringDescriptor(bytes);
       } on FormatException catch (e) {
-        throw UsbInvalidDescriptorException('dusb：字符串描述符畸形，字符串读取失败——$e');
+        throw UsbInvalidDescriptorException(
+          'dusb: malformed string descriptor, string read failed — $e',
+        );
       }
     });
   }
@@ -544,7 +552,7 @@ class _DeviceHandle implements UsbDeviceHandle {
         return parseStringDescriptorLanguages(bytes);
       } on FormatException catch (e) {
         throw UsbInvalidDescriptorException(
-          'dusb：LANGID 描述符畸形，LANGID 读取失败——$e',
+          'dusb: malformed LANGID descriptor, LANGID read failed — $e',
         );
       }
     });
@@ -659,8 +667,9 @@ class _DeviceHandle implements UsbDeviceHandle {
       }
     }
     throw UsbNotFoundException(
-      'dusb：当前配置 $_activeConfiguration 无接口 $interfaceNumber'
-      '（未配置或接口不在当前配置）',
+      'dusb: current configuration $_activeConfiguration has no interface '
+      '$interfaceNumber (device unconfigured, or the interface is not in '
+      'the current configuration)',
     );
   }
 
@@ -722,8 +731,8 @@ class _DeviceHandle implements UsbDeviceHandle {
     for (final iface in List.of(_claims)) {
       iface._shutdownAllPipelines(
         UsbTransferCancelledException(
-          'dusb：句柄 close 收尾——管道死于其传输的终结类型'
-          '（async-semantics §8.2）',
+          'dusb: handle close teardown — pipelines die with their '
+          'transfers\' terminal type',
         ),
       );
     }
@@ -791,7 +800,8 @@ class _DeviceHandle implements UsbDeviceHandle {
     for (final iface in List.of(_claims)) {
       iface._shutdownAllPipelines(
         UsbTransferDisconnectedException(
-          'dusb：设备断开——管道死于其传输的终结类型（async-semantics §6.3）',
+          'dusb: device disconnected — pipelines die with their transfers\' '
+          'terminal type',
         ),
       );
     }
@@ -815,7 +825,9 @@ class _DeviceHandle implements UsbDeviceHandle {
     for (final done in pendingOps) {
       if (!done.isCompleted) {
         done.completeError(
-          UsbDisconnectedException('dusb：设备断开——在飞设备级操作先行终结（hotplug §6.4）'),
+          UsbDisconnectedException(
+            'dusb: device disconnected — in-flight device-level operation settled first',
+          ),
         );
       }
     }
@@ -861,7 +873,7 @@ class _DeviceHandle implements UsbDeviceHandle {
 
   void _guardOpen() {
     if (_closed) {
-      throw StateError('dusb：句柄已 close，不得再使用');
+      throw StateError('dusb: handle is closed and no longer usable');
     }
   }
 }
@@ -1045,10 +1057,13 @@ class _Interface implements UsbInterface {
   /// dead; consulting it while alive is a coding bug, pinned by the
   /// throw.
   String get _freezeCause => switch (_deathCause) {
-    _InterfaceDeathCause.invalidated => '句柄已 reset/setConfiguration（废 IO）',
-    _InterfaceDeathCause.closed => '句柄已 close',
-    _InterfaceDeathCause.released => '接口已 release',
-    null => throw StateError('dusb：活态接口无 freeze 因（_freezeCause 仅死态消费）'),
+    _InterfaceDeathCause.invalidated =>
+      'handle was reset/setConfiguration (IO invalidated)',
+    _InterfaceDeathCause.closed => 'handle was closed',
+    _InterfaceDeathCause.released => 'interface was released',
+    null => throw StateError(
+      'dusb: live interface has no freeze cause (_freezeCause is dead-state only)',
+    ),
   };
 
   void _guardAlive() {
@@ -1057,11 +1072,13 @@ class _Interface implements UsbInterface {
     // invalidated guard lives at each entry point as an asynchronous
     // HandleInvalidated — not a synchronous StateError.
     if (_ownerDead) {
-      throw StateError('dusb：句柄已 close，接口 $_number 随之死，不得再使用');
+      throw StateError(
+        'dusb: handle is closed, interface $_number died with it and is no longer usable',
+      );
     }
     if (_deathCause == _InterfaceDeathCause.released) {
       throw StateError(
-        'dusb：接口 $_number 已 release，不得再使用（async-semantics §8.1）',
+        'dusb: interface $_number is released and no longer usable',
       );
     }
   }
@@ -1104,7 +1121,9 @@ class _Interface implements UsbInterface {
     for (final d in _altSettings) {
       if (d.alternateSetting == _currentAlt) return d;
     }
-    throw StateError('dusb：接口 $_number 无 alternate setting $_currentAlt 的描述符');
+    throw StateError(
+      'dusb: interface $_number has no descriptor for alternate setting $_currentAlt',
+    );
   }
 
   @override
@@ -1119,7 +1138,9 @@ class _Interface implements UsbInterface {
   Future<int> queryAltSetting() {
     _guardAlive();
     if (_deathCause == _InterfaceDeathCause.invalidated) {
-      return _owner._invalidatedError<int>('queryAltSetting(接口 $_number)');
+      return _owner._invalidatedError<int>(
+        'queryAltSetting(interface $_number)',
+      );
     }
     return _owner
         ._trackDeviceOp(_backend.queryAltSetting())
@@ -1131,7 +1152,7 @@ class _Interface implements UsbInterface {
     _guardAlive();
     if (_deathCause == _InterfaceDeathCause.invalidated) {
       return _owner._invalidatedError<void>(
-        'setAltSetting(接口 $_number, $alternateSetting)',
+        'setAltSetting(interface $_number, $alternateSetting)',
       );
     }
     RangeError.checkValueInInterval(
@@ -1148,15 +1169,16 @@ class _Interface implements UsbInterface {
     final inFlight = _owner._registry.countForOwner(this);
     if (inFlight > 0 || _endpointsAcquired.isNotEmpty) {
       final reasons = [
-        if (inFlight > 0) '在飞传输 $inFlight 个',
+        if (inFlight > 0) '$inFlight in-flight transfer(s)',
         if (_endpointsAcquired.isNotEmpty)
-          '端点在手（0x${_endpointsAcquired.map((a) => a.toRadixString(16)).join('、')}——endpoint() 获取过即算）',
+          'endpoints in hand (0x${_endpointsAcquired.map((a) => a.toRadixString(16)).join(', ')} — counted from the first endpoint() acquisition)',
       ];
       return Future<void>.error(
         UsbBusyException(
-          'dusb：接口 $_number 有${reasons.join('、')}——切换 alt setting 会使'
-          '旧端点描述符失效，先等在飞终结或 cancelAll；端点在手须 release 接口'
-          '后重新 claim（async-semantics §1.2，0121）',
+          'dusb: interface $_number busy: ${reasons.join('; ')} — switching '
+          'alt setting invalidates old endpoint descriptors; wait for '
+          'in-flight settlement or cancelAll first, and with endpoints in '
+          'hand, release the interface and claim it again',
         ),
       );
     }
@@ -1176,7 +1198,7 @@ class _Interface implements UsbInterface {
     _guardAlive();
     if (_deathCause == _InterfaceDeathCause.invalidated) {
       return _owner._invalidatedError<Uint8List>(
-        'controlTransferIn(接口 $_number)',
+        'controlTransferIn(interface $_number)',
       );
     }
     _validateControlRequest(request, length: length);
@@ -1195,7 +1217,9 @@ class _Interface implements UsbInterface {
   }) {
     _guardAlive();
     if (_deathCause == _InterfaceDeathCause.invalidated) {
-      return _owner._invalidatedError<int>('controlTransferOut(接口 $_number)');
+      return _owner._invalidatedError<int>(
+        'controlTransferOut(interface $_number)',
+      );
     }
     _validateControlRequest(request, data: data);
     final immediate = _immediateControlTimeout(timeout);
@@ -1213,7 +1237,9 @@ class _Interface implements UsbInterface {
       // Release after owner death is a device-level operation —
       // synchronous StateError; distinct from the self-release
       // idempotent exception below.
-      throw StateError('dusb：句柄已 close，接口 $_number 随之死——release 不可再调');
+      throw StateError(
+        'dusb: handle is closed, interface $_number died with it — release can no longer be called',
+      );
     }
     if (_deathCause == _InterfaceDeathCause.invalidated) {
       // reset/setConfiguration propagation: no obstacle on the
@@ -1237,8 +1263,8 @@ class _Interface implements UsbInterface {
     // backend release happens after in-flight settlement.
     _shutdownAllPipelines(
       UsbTransferCancelledException(
-        'dusb：接口 $_number release 收尾——管道死于其传输的终结类型'
-        '（async-semantics §8.1）',
+        'dusb: interface $_number release teardown — pipelines die with '
+        'their transfers\' terminal type',
       ),
     );
     await _owner._cancelInFlight((r) => identical(r.owner, this));
@@ -1263,7 +1289,7 @@ class _Interface implements UsbInterface {
       throw ArgumentError.value(
         endpointAddress,
         'endpointAddress',
-        '不是合法端点地址（0x01–0x0F / 0x81–0x8F）',
+        'not a valid endpoint address (0x01–0x0F / 0x81–0x8F)',
       );
     }
     for (final e in descriptor.endpoints) {
@@ -1289,12 +1315,12 @@ class _Interface implements UsbInterface {
       throw ArgumentError.value(
         endpointAddress,
         'endpointAddress',
-        '方向与描述符冲突（端点 $number 仅另一方向）',
+        'direction conflicts with the descriptor (endpoint $number exists in the other direction only)',
       );
     }
     throw UsbNotFoundException(
-      'dusb：接口 $_number 当前 alt setting 无端点 '
-      '0x${endpointAddress.toRadixString(16)}',
+      'dusb: interface $_number has no endpoint '
+      '0x${endpointAddress.toRadixString(16)} in the current alt setting',
     );
   }
 }
@@ -1308,12 +1334,10 @@ class _Interface implements UsbInterface {
 Future<T> _frozenSubmit<T>(_Interface owner, String what) => Future<T>.error(
   owner._deathCause == _InterfaceDeathCause.invalidated
       ? UsbTransferInvalidatedException(
-          'dusb：$what 不进入系统——${owner._freezeCause}'
-          '（async-semantics §6.6/§6.8），以 Invalidated 从完成侧模拟终结',
+          'dusb: $what never reaches the system — ${owner._freezeCause}',
         )
       : UsbTransferCancelledException(
-          'dusb：$what 不进入系统——${owner._freezeCause}（发起即冻结，'
-          'async-semantics §8.1/§8.2），以 Cancelled 从完成侧模拟终结',
+          'dusb: $what never reaches the system — ${owner._freezeCause}',
         ),
 );
 
@@ -1327,8 +1351,7 @@ Future<T> _frozenSubmit<T>(_Interface owner, String what) => Future<T>.error(
 /// then the disconnect flag (persistent death wins).
 Future<T> _disconnectedSubmit<T>(String what) => Future<T>.error(
   UsbTransferDisconnectedException(
-    'dusb：$what 不进入系统——设备已断开（断连冻结，async-semantics '
-    '§6.2），以 Disconnected 从完成侧模拟终结',
+    'dusb: $what never reaches the system — device disconnected',
   ),
 );
 
@@ -1345,7 +1368,7 @@ void _validateControlRequest(
   RangeError.checkValueInInterval(request.index, 0, 0xffff, 'request.index');
   final wLength = length ?? data?.length ?? 0;
   if (wLength < 0 || wLength > 0xffff) {
-    throw RangeError.range(wLength, 0, 0xffff, '数据阶段长度');
+    throw RangeError.range(wLength, 0, 0xffff, 'data-stage length');
   }
 }
 
@@ -1363,12 +1386,16 @@ void _validateControlRequest(
 UsbControlTimeoutException? _immediateControlTimeout(Duration? timeout) {
   if (timeout == null) return null;
   if (timeout < Duration.zero) {
-    throw ArgumentError.value(timeout, 'timeout', '负时长不是合法超时');
+    throw ArgumentError.value(
+      timeout,
+      'timeout',
+      'a negative duration is not a legal timeout',
+    );
   }
   if (timeout == Duration.zero) {
     return const UsbControlTimeoutException(
-      'dusb：控制传输立即超时（timeout: Duration.zero——0ms 定时器先于'
-      '一切触发，async-semantics §4.3.1/§5.1.6，0086-C3）',
+      'dusb: control transfer timed out immediately (timeout: Duration.zero — '
+      'the 0 ms timer fires before anything else)',
     );
   }
   return null;
@@ -1420,8 +1447,8 @@ base mixin _EndpointGuards {
     _owner._shutdownPipelines(
       _descriptor.endpointAddress,
       UsbTransferCancelledException(
-        'dusb：端点级 cancelAll 击中活跃管道——管道死于其传输的终结类型'
-        '（async-semantics §7.6.1，0089）',
+        'dusb: endpoint-level cancelAll hit active pipelines — pipelines '
+        'die with their transfers\' terminal type',
       ),
     );
     return _owner._owner._cancelInFlight(
@@ -1439,7 +1466,7 @@ base mixin _EndpointGuards {
     _owner._guardAlive();
     if (_owner._deathCause == _InterfaceDeathCause.invalidated) {
       return _owner._owner._invalidatedError<void>(
-        'clearHalt(端点 0x${_descriptor.endpointAddress.toRadixString(16)})',
+        'clearHalt(endpoint 0x${_descriptor.endpointAddress.toRadixString(16)})',
       );
     }
     // The backend primitive has an async signature (macOS rides the
@@ -1468,16 +1495,18 @@ base mixin _EndpointGuards {
     if (buffer is! PooledBuffer ||
         !identical(buffer.pool, _owner._owner._pool)) {
       return const UsbInvalidTransferException(
-        'dusb：submit 的缓冲不属本句柄池（跨句柄使用或非池内对象）——'
-        '缓冲属于整个 UsbDeviceHandle，跨句柄 = 模拟完成拒绝（buffers '
-        '§2.6/§4.2）',
+        'dusb: submit buffer does not belong to this handle\'s pool '
+        '(cross-handle use, or not a pool object) — buffers belong to the '
+        'whole UsbDeviceHandle; cross-handle use is rejected by simulated '
+        'completion',
       );
     }
     if (!buffer.isReady) {
       return const UsbInvalidTransferException(
-        'dusb：submit 的缓冲非 ready 态（已 release，或前一传输在飞——'
-        '重提交须待其 Future 终结）——模拟完成拒绝，缓冲状态不变'
-        '（buffers §2.2/§2.6）',
+        'dusb: submit buffer is not in the ready state (released, or a '
+        'previous transfer still in flight — resubmitting must wait for '
+        'its Future to settle) — rejected by simulated completion, buffer '
+        'state unchanged',
       );
     }
     return null;
@@ -1496,12 +1525,16 @@ base mixin _EndpointGuards {
   UsbTimeoutException? _immediateTransferTimeout(Duration? timeout) {
     if (timeout == null) return null;
     if (timeout < Duration.zero) {
-      throw ArgumentError.value(timeout, 'timeout', '负时长不是合法超时');
+      throw ArgumentError.value(
+        timeout,
+        'timeout',
+        'a negative duration is not a legal timeout',
+      );
     }
     if (timeout == Duration.zero) {
       return const UsbTimeoutException(
-        'dusb：传输立即超时（timeout: Duration.zero——0ms 定时器先于一切'
-        '触发，async-semantics §4.3.1，0086-C3）',
+        'dusb: transfer timed out immediately (timeout: Duration.zero — '
+        'the 0 ms timer fires before anything else)',
       );
     }
     return null;
@@ -1528,9 +1561,10 @@ base mixin _EndpointGuards {
     String what,
     String detail,
   ) => UsbEndpointExclusiveException(
-    'dusb：$what 不进入系统——macOS interrupt 端点上带 timeout 的便捷'
-    '调用与并发传输互斥：$detail（时序冲突——待在飞终结后重试即成功；'
-    'async-semantics §4.3.2/§4.3.3，0071-A/B）',
+    'dusb: $what never reaches the system — timed convenience calls on '
+    'macOS interrupt endpoints are mutually exclusive with concurrent '
+    'transfers: $detail (a timing conflict — retrying after the in-flight '
+    'settlement succeeds)',
   );
 
   /// Direction-one criterion (pipeline-level — criterion granularity
@@ -1592,12 +1626,15 @@ base mixin _EndpointGuards {
       // caller's registry.add lands in the same synchronous
       // section).
       if (_interruptTimedBlocked()) {
-        return _exclusiveRejection(what, '调用时刻端点有在飞传输/活跃管道');
+        return _exclusiveRejection(
+          what,
+          'the endpoint had in-flight transfers or active pipelines at call time',
+        );
       }
     } else if (_timedExclusiveHeld()) {
       // Direction two — the same refusal for submissions arriving
       // during a timed convenience call's flight.
-      return _exclusiveRejection(what, 'timed 便捷调用在飞中');
+      return _exclusiveRejection(what, 'a timed convenience call is in flight');
     }
     return null;
   }
@@ -1760,8 +1797,8 @@ final class _InEndpoint extends UsbInEndpoint
         hintInvalidTransferParam();
         return Future<UsbTransferInResult>.error(
           UsbInvalidTransferException(
-            'dusb：IN 提交长度 $length 超缓冲容量 ${lease.capacity}'
-            '（buffers §3.2.1/§2.6）',
+            'dusb: IN submit length $length exceeds buffer capacity '
+            '${lease.capacity}',
           ),
         );
       }
@@ -1773,8 +1810,8 @@ final class _InEndpoint extends UsbInEndpoint
       hintInvalidTransferParam();
       return Future<UsbTransferInResult>.error(
         const UsbInvalidTransferException(
-          'dusb：IN 提交长度须为 maxPacketSize 的非零整数倍'
-          '（模拟完成、不进系统——nusb v0.2 语义 / buffers §3.3.2）',
+          'dusb: IN submit length must be a positive integer multiple of '
+          'maxPacketSize (simulated completion, nothing enters the system)',
         ),
       );
     }
@@ -1797,8 +1834,8 @@ final class _InEndpoint extends UsbInEndpoint
       hintInvalidTransferParam();
       return Future<Uint8List>.error(
         const UsbInvalidTransferException(
-          'dusb：read 长度须为 maxPacketSize 的非零整数倍'
-          '（同 submit，buffers §3.3.2）',
+          'dusb: read length must be a positive integer multiple of '
+          'maxPacketSize (same domain as submit)',
         ),
       );
     }
@@ -1873,7 +1910,9 @@ final class _InEndpoint extends UsbInEndpoint
       // in UsbStream shape — setNumTransfers always StateError, same
       // rule as a genuinely dead pipeline).
       return makeFrozenUsbStream(
-        Stream.fromFuture(_frozenSubmit<Uint8List>(_owner, 'stream 订阅')),
+        Stream.fromFuture(
+          _frozenSubmit<Uint8List>(_owner, 'stream subscription'),
+        ),
       );
     }
     // Argument domain (synchronous ArgumentError — the precondition
@@ -1889,15 +1928,15 @@ final class _InEndpoint extends UsbInEndpoint
       throw ArgumentError.value(
         numTransfers,
         'numTransfers',
-        '流水线深度须为正（§7.1——深度是调用方的责任，库侧至少保有 1 个）',
+        'pipeline depth must be positive (depth is the caller\'s responsibility; the library keeps at least 1)',
       );
     }
     if (size < 1 || size % _descriptor.maxPacketSize != 0) {
       throw ArgumentError.value(
         transferSize,
         'transferSize',
-        '须为 maxPacketSize（${_descriptor.maxPacketSize}）的非零整数倍'
-            '（同 submit 参数域，buffers §3.4.4）',
+        'must be a positive integer multiple of maxPacketSize '
+            '(${_descriptor.maxPacketSize}; same domain as submit)',
       );
     }
     return makeEndpointStream(
@@ -1918,15 +1957,21 @@ final class _InEndpoint extends UsbInEndpoint
     // closes with them); the argument domain was checked at the
     // endpoint entry, always legal.
     if (_owner._dead) {
-      return _frozenSubmit<UsbTransferInResult>(_owner, 'stream 内部提交');
+      return _frozenSubmit<UsbTransferInResult>(
+        _owner,
+        'stream internal submit',
+      );
     }
     // Disconnect flag on the pipeline track: the stream()/sink()
     // creation face doesn't block; the submission itself freezes
     // here, the same shape as Linux/macOS's natural form.
     if (_owner._owner._disconnected) {
-      return _disconnectedSubmit<UsbTransferInResult>('stream 内部提交');
+      return _disconnectedSubmit<UsbTransferInResult>('stream internal submit');
     }
-    final rejected = _exclusiveGuard('stream 内部提交', exclusive: false);
+    final rejected = _exclusiveGuard(
+      'stream internal submit',
+      exclusive: false,
+    );
     if (rejected != null) {
       return Future<UsbTransferInResult>.error(rejected);
     }
@@ -1965,8 +2010,8 @@ final class _OutEndpoint extends UsbOutEndpoint
       hintInvalidTransferParam();
       return Future<int>.error(
         const UsbInvalidTransferException(
-          'dusb：无 buffer 的 submit 不得给 length（显式长度仅租约通道——'
-          'buffers §3.3.1）',
+          'dusb: submit without a buffer must not pass length (the '
+          'explicit length is a lease-channel-only parameter)',
         ),
       );
     }
@@ -1992,9 +2037,9 @@ final class _OutEndpoint extends UsbOutEndpoint
           hintInvalidTransferParam();
           return Future<int>.error(
             UsbInvalidTransferException(
-              'dusb：显式 length $length 越上限（identical 路径 = capacity '
-              '${lease.capacity} / 拷入路径 = data.length ${data.length}）'
-              '——buffers §3.3.1（0083）',
+              'dusb: explicit length $length over the upper bound '
+              '(identical path = capacity ${lease.capacity}; copy-in path '
+              '= data.length ${data.length})',
             ),
           );
         }
@@ -2025,8 +2070,8 @@ final class _OutEndpoint extends UsbOutEndpoint
           hintInvalidTransferParam();
           return Future<int>.error(
             UsbInvalidTransferException(
-              'dusb：OUT 数据 ${data.length} 字节超缓冲容量 ${lease.capacity}'
-              '（buffers §3.3.1/§2.6）',
+              'dusb: OUT data of ${data.length} bytes exceeds buffer '
+              'capacity ${lease.capacity}',
             ),
           );
         }
@@ -2065,9 +2110,9 @@ final class _OutEndpoint extends UsbOutEndpoint
   /// by both channels).
   static UsbInvalidTransferException _zeroLengthOutRejection() =>
       const UsbInvalidTransferException(
-        'dusb：零长 OUT 以 UsbInvalidTransferException 拒绝——ZLP 意图用'
-        ' submitZlp / sink 的 terminateWithZeroLengthPacket 显式表达'
-        '（buffers §3.3.2）',
+        'dusb: zero-length OUT is rejected with UsbInvalidTransferException '
+        '— express ZLP intent explicitly via submitZlp / the sink\'s '
+        'terminateWithZeroLengthPacket',
       );
 
   @override
@@ -2080,8 +2125,8 @@ final class _OutEndpoint extends UsbOutEndpoint
       hintInvalidTransferParam();
       return Future<void>.error(
         const UsbInvalidTransferException(
-          'dusb：submitZlp 仅限 bulk 端点（ZLP 是 bulk 终止语义——'
-          'buffers §3.4.9）',
+          'dusb: submitZlp is bulk-only (ZLP is a bulk termination '
+          'semantic)',
         ),
       );
     }
@@ -2184,7 +2229,7 @@ final class _OutEndpoint extends UsbOutEndpoint
       throw ArgumentError.value(
         bufferSize,
         'bufferSize',
-        '攒批上限须为正（null = 不攒批，buffers §3.4.4）',
+        'batching upper bound must be positive (null = no batching)',
       );
     }
     return makeEndpointSink(
@@ -2202,14 +2247,14 @@ final class _OutEndpoint extends UsbOutEndpoint
     // never reaches here (add's argument domain was checked at the
     // assembly layer).
     if (_owner._dead) {
-      return _frozenSubmit<int>(_owner, 'sink 内部提交');
+      return _frozenSubmit<int>(_owner, 'sink internal submit');
     }
     // Disconnect flag: as pipelineSubmitIn — the creation face
     // doesn't block, the submission itself freezes.
     if (_owner._owner._disconnected) {
-      return _disconnectedSubmit<int>('sink 内部提交');
+      return _disconnectedSubmit<int>('sink internal submit');
     }
-    final rejected = _exclusiveGuard('sink 内部提交', exclusive: false);
+    final rejected = _exclusiveGuard('sink internal submit', exclusive: false);
     if (rejected != null) return Future<int>.error(rejected);
     return _submitCore(
       data,
@@ -2226,10 +2271,10 @@ final class _OutEndpoint extends UsbOutEndpoint
     // disconnect-flag guard as pipelineSubmitOut (the close-flush
     // ZLP stays out of the hang window).
     if (_owner._dead) {
-      return _frozenSubmit<void>(_owner, 'sink 收尾 ZLP');
+      return _frozenSubmit<void>(_owner, 'sink closing ZLP');
     }
     if (_owner._owner._disconnected) {
-      return _disconnectedSubmit<void>('sink 收尾 ZLP');
+      return _disconnectedSubmit<void>('sink closing ZLP');
     }
     return _submitCore(
       Uint8List(0),

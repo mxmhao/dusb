@@ -60,79 +60,93 @@ _open(FakeDevice device, {bool exclusive = true}) async {
 Matcher _exclusive() => isA<UsbEndpointExclusiveException>()
     .having(
       (e) => e,
-      '非参数错误一型（0071-B 分型）',
+      'typed apart from the parameter error',
       isNot(isA<UsbInvalidTransferException>()),
     )
     .having(
       (e) => e.message,
-      '文案点名互斥成因（§4.3.3）',
-      contains('macOS interrupt 端点上带 timeout 的便捷调用与并发传输互斥'),
+      'the message names the mutual-exclusion cause',
+      contains('mutually exclusive with concurrent transfers'),
     );
 
 void main() {
   setUp(resetBackend);
   tearDown(resetBackend);
 
-  group('方向一：timed 调用撞在飞/活跃管道（§4.3.2，0071-A）', () {
-    test('timed read 撞在飞 submit → Exclusive 完成侧拒绝', () async {
-      final (fake, _, _, inEp, _) = await _open(_interruptDevice());
+  group('direction one: a timed call meets in-flight/live pipeline', () {
+    test(
+      'timed read meets an in-flight submit → Exclusive rejection from the completion side',
+      () async {
+        final (fake, _, _, inEp, _) = await _open(_interruptDevice());
 
-      final held = inEp.submit(64); // in flight (no script step = pending)
-      await expectLater(
-        inEp.read(64, timeout: const Duration(seconds: 5)),
-        throwsA(_exclusive()),
-        reason:
-            '模拟完成、不进系统——判据含任何在飞传输（非仅 timed）；'
-            '同步拒绝不竞速，余量几秒级（0182）',
-      );
-      expect(inEp.pending, 1, reason: '被拒者不登记（不占 FIFO 位，§7.4）');
+        final held = inEp.submit(64); // in flight (no script step = pending)
+        await expectLater(
+          inEp.read(64, timeout: const Duration(seconds: 5)),
+          throwsA(_exclusive()),
+          reason:
+              'simulated completion, never entering the system — the criterion covers any in-flight transfer (not only timed);'
+              ' synchronous rejection does not race, the margin is seconds-scale',
+        );
+        expect(
+          inEp.pending,
+          1,
+          reason: 'the rejected one is not registered (takes no FIFO slot)',
+        );
 
-      // The pre-existing in-flight transfer is unharmed: it delivers once completed normally.
-      fake.script([
-        complete(1, data: [7]),
-      ]);
-      expect((await held).data, [7]);
-      fake.checkDrained();
-    });
+        // The pre-existing in-flight transfer is unharmed: it delivers once completed normally.
+        fake.script([
+          complete(1, data: [7]),
+        ]);
+        expect((await held).data, [7]);
+        fake.checkDrained();
+      },
+    );
 
-    test('timed write 撞在飞 → 同款拒绝（OUT 方向）', () async {
-      final (fake, _, _, _, outEp) = await _open(_interruptDevice());
+    test(
+      'timed write meets in-flight → the same rejection (OUT direction)',
+      () async {
+        final (fake, _, _, _, outEp) = await _open(_interruptDevice());
 
-      final held = outEp.submit(Uint8List.fromList([1, 2]));
-      await expectLater(
-        outEp.write(
-          Uint8List.fromList([3]),
-          timeout: const Duration(seconds: 5),
-        ),
-        throwsA(_exclusive()),
-        reason: '同步拒绝不竞速，余量几秒级（0182）',
-      );
-      fake.script([complete(1, actualLength: 2)]);
-      await held;
-      fake.checkDrained();
-    });
+        final held = outEp.submit(Uint8List.fromList([1, 2]));
+        await expectLater(
+          outEp.write(
+            Uint8List.fromList([3]),
+            timeout: const Duration(seconds: 5),
+          ),
+          throwsA(_exclusive()),
+          reason:
+              'synchronous rejection does not race, the margin is seconds-scale',
+        );
+        fake.script([complete(1, actualLength: 2)]);
+        await held;
+        fake.checkDrained();
+      },
+    );
 
-    test('判据管道级（0071-A）：零在飞窗口不放行——untimed 在飞同拒', () async {
-      final (_, _, _, inEp, _) = await _open(_interruptDevice());
+    test(
+      'pipeline-level criterion: a zero-in-flight window does not admit — untimed in flight is rejected too',
+      () async {
+        final (_, _, _, inEp, _) = await _open(_interruptDevice());
 
-      final untimed = inEp.read(64); // no timeout: an untimed in-flight read
-      final untimedCheck = expectLater(
-        untimed,
-        throwsA(isA<UsbTransferCancelledException>()),
-      );
-      await expectLater(
-        inEp.read(64, timeout: const Duration(seconds: 5)),
-        throwsA(_exclusive()),
-        reason:
-            '「无 timed 在飞」不构成放行——任何在飞传输都会被端点级取消'
-            '误杀；同步拒绝不竞速，余量几秒级（0182）',
-      );
-      // Criterion release: once the untimed transfer settles, timed calls are admitted again (see the retry-succeeds case).
-      await inEp.cancelAll();
-      await untimedCheck;
-    });
+        final untimed = inEp.read(64); // no timeout: an untimed in-flight read
+        final untimedCheck = expectLater(
+          untimed,
+          throwsA(isA<UsbTransferCancelledException>()),
+        );
+        await expectLater(
+          inEp.read(64, timeout: const Duration(seconds: 5)),
+          throwsA(_exclusive()),
+          reason:
+              '"no timed in flight" does not constitute admission — any in-flight transfer would be'
+              ' collateral-killed by the endpoint-level cancel; synchronous rejection does not race, the margin is seconds-scale',
+        );
+        // Criterion release: once the untimed transfer settles, timed calls are admitted again (see the retry-succeeds case).
+        await inEp.cancelAll();
+        await untimedCheck;
+      },
+    );
 
-    test('Duration.zero = 立即超时不要求独占（0086-C3 两极）', () async {
+    test('Duration.zero = immediate timeout requires no exclusivity', () async {
       final (_, _, _, inEp, _) = await _open(_interruptDevice());
 
       final held = inEp.submit(64);
@@ -143,81 +157,96 @@ void main() {
       await expectLater(
         inEp.read(64, timeout: Duration.zero),
         throwsA(isA<UsbTimeoutException>()),
-        reason: '立即超时不进系统、无取消动作——无爆炸半径即无独占前置',
+        reason:
+            'an immediate timeout never enters the system and takes no cancel action — no blast radius means no exclusivity precondition',
       );
       await inEp.cancelAll();
       await heldCheck;
     });
   });
 
-  group('方向二：timed 在飞期间到达的提交（§4.3.2）', () {
-    test('submit / read 同款拒绝；判据端点级——他端点照常进系统', () async {
-      final (fake, _, _, inEp, outEp) = await _open(_interruptDevice());
+  group('direction two: submissions arriving while a timed call is in flight', () {
+    test(
+      'submit / read rejected the same way; endpoint-level criterion — other endpoints enter the system normally',
+      () async {
+        final (fake, _, _, inEp, outEp) = await _open(_interruptDevice());
 
-      final timed = inEp.read(64, timeout: const Duration(milliseconds: 10));
-      await expectLater(inEp.submit(64), throwsA(_exclusive()));
-      await expectLater(
-        inEp.read(64),
-        throwsA(_exclusive()),
-        reason: 'untimed read 亦属 submit 家族——会被端点级取消误杀',
-      );
-      // OUT is a different endpoint (0x02) — outside the IN endpoint's exclusivity blast radius, it delivers normally.
-      final writing = outEp.write(Uint8List.fromList([1]));
-      await expectLater(timed, throwsA(isA<UsbTimeoutException>()));
-      fake.script([complete(2, actualLength: 1)]);
-      expect(await writing, 1);
-      fake.checkDrained();
-    });
+        final timed = inEp.read(64, timeout: const Duration(milliseconds: 10));
+        await expectLater(inEp.submit(64), throwsA(_exclusive()));
+        await expectLater(
+          inEp.read(64),
+          throwsA(_exclusive()),
+          reason:
+              'untimed read belongs to the submit family too — it would be collateral-killed by the endpoint-level cancel',
+        );
+        // OUT is a different endpoint (0x02) — outside the IN endpoint's exclusivity blast radius, it delivers normally.
+        final writing = outEp.write(Uint8List.fromList([1]));
+        await expectLater(timed, throwsA(isA<UsbTimeoutException>()));
+        fake.script([complete(2, actualLength: 1)]);
+        expect(await writing, 1);
+        fake.checkDrained();
+      },
+    );
 
-    test('timed 终结后重试即成功（时序冲突型的处置依据，0071-B）', () async {
-      final (fake, _, _, inEp, _) = await _open(_interruptDevice());
+    test(
+      'retry succeeds once the timed call settles (the disposition basis for the timing-conflict shape)',
+      () async {
+        final (fake, _, _, inEp, _) = await _open(_interruptDevice());
 
-      // Round one: the timed read times out (submissions during it are rejected).
-      await expectLater(
-        inEp.read(64, timeout: const Duration(milliseconds: 10)),
-        throwsA(isA<UsbTimeoutException>()),
-      );
-      // Round two: the reservation died with it — the submission enters the system normally.
-      final future = inEp.submit(64);
-      fake.script([
-        complete(2, data: [9]),
-      ]);
-      expect((await future).data, [9]);
-      fake.checkDrained();
-    });
+        // Round one: the timed read times out (submissions during it are rejected).
+        await expectLater(
+          inEp.read(64, timeout: const Duration(milliseconds: 10)),
+          throwsA(isA<UsbTimeoutException>()),
+        );
+        // Round two: the reservation died with it — the submission enters the system normally.
+        final future = inEp.submit(64);
+        fake.script([
+          complete(2, data: [9]),
+        ]);
+        expect((await future).data, [9]);
+        fake.checkDrained();
+      },
+    );
 
-    test('cancelAll 先落地释放独占：Cancelled 终结后新提交照常（§4.3.1）', () async {
-      final (fake, _, _, inEp, _) = await _open(_interruptDevice());
+    test(
+      'cancelAll lands first and releases exclusivity: new submissions normal after the Cancelled settlement',
+      () async {
+        final (fake, _, _, inEp, _) = await _open(_interruptDevice());
 
-      final timed = inEp.read(64, timeout: const Duration(seconds: 5));
-      final cancelled = inEp.cancelAll();
-      await expectLater(
-        timed,
-        throwsA(isA<UsbTransferCancelledException>()),
-        reason: '用户取消先落地 → Cancelled（先触发者定类型）',
-      );
-      await cancelled;
-      final future = inEp.submit(64);
-      fake.script([
-        complete(2, data: [1]),
-      ]);
-      expect((await future).data, [1]);
-      fake.checkDrained();
-    });
+        final timed = inEp.read(64, timeout: const Duration(seconds: 5));
+        final cancelled = inEp.cancelAll();
+        await expectLater(
+          timed,
+          throwsA(isA<UsbTransferCancelledException>()),
+          reason:
+              'the user cancel lands first → Cancelled (first trigger decides the type)',
+        );
+        await cancelled;
+        final future = inEp.submit(64);
+        fake.script([
+          complete(2, data: [1]),
+        ]);
+        expect((await future).data, [1]);
+        fake.checkDrained();
+      },
+    );
   });
 
-  group('超时载体：定时器 + 端点级取消（§4.1.3/§4.3.1/§5.1.7）', () {
-    test('timed read 超时 → Timeout（无剧本步挂起，定时器触发端点取消）', () async {
-      final (_, _, _, inEp, _) = await _open(_interruptDevice());
+  group('timeout vehicle: timer + endpoint-level cancel', () {
+    test(
+      'timed read timeout → Timeout (no script step pending, the timer triggers the endpoint cancel)',
+      () async {
+        final (_, _, _, inEp, _) = await _open(_interruptDevice());
 
-      await expectLater(
-        inEp.read(64, timeout: const Duration(milliseconds: 30)),
-        throwsA(isA<UsbTimeoutException>()),
-      );
-      expect(inEp.pending, 0);
-    });
+        await expectLater(
+          inEp.read(64, timeout: const Duration(milliseconds: 30)),
+          throwsA(isA<UsbTimeoutException>()),
+        );
+        expect(inEp.pending, 0);
+      },
+    );
 
-    test('timed write 超时同规（OUT 方向）', () async {
+    test('timed write timeout follows the same rule (OUT direction)', () async {
       final (_, _, _, _, outEp) = await _open(_interruptDevice());
 
       await expectLater(
@@ -229,20 +258,24 @@ void main() {
       );
     });
 
-    test('超时携带 partialData（§5.1.7——端点取消召回的部分字节恒拷贝）', () async {
-      final (fake, _, _, inEp, _) = await _open(_interruptDevice());
-      fake.endpointCancelPartialData = [1, 2, 3, 4];
+    test(
+      'timeout carries partialData (partial bytes recalled by the endpoint cancel are always copied)',
+      () async {
+        final (fake, _, _, inEp, _) = await _open(_interruptDevice());
+        fake.endpointCancelPartialData = [1, 2, 3, 4];
 
-      await expectLater(
-        inEp.read(64, timeout: const Duration(milliseconds: 30)),
-        throwsA(
-          isA<UsbTimeoutException>()
-              .having((e) => e.partialData, 'partialData', [1, 2, 3, 4])
-              .having((e) => e.actualLength, 'actualLength', 4),
-        ),
-        reason: '定时器（timerFired）+ 端点取消（cancelled 类别）→ Timeout 型',
-      );
-    });
+        await expectLater(
+          inEp.read(64, timeout: const Duration(milliseconds: 30)),
+          throwsA(
+            isA<UsbTimeoutException>()
+                .having((e) => e.partialData, 'partialData', [1, 2, 3, 4])
+                .having((e) => e.actualLength, 'actualLength', 4),
+          ),
+          reason:
+              'timer (timerFired) + endpoint cancel (cancelled category) → Timeout type',
+        );
+      },
+    );
   });
 
   // Discriminating test for the "timer fires first" half: in the macOS
@@ -259,40 +292,43 @@ void main() {
   // bulk side (see bulk_transfer_test's timer-lands-first group;
   // singleCancelDeliveryDelay defers completion delivery, mirroring
   // CancelIoEx / DISCARDURB retire-then-complete ordering).
-  group('§4.3.1 竞态判别：「定时器先触发」半边（0161，Windows/Linux 形态）', () {
-    test('定时器先落地、cancelAll 后到 → Timeout（先触发者定类型）', () async {
-      final (fake, _, _, inEp, _) = await _open(
-        _interruptDevice(),
-        exclusive: false,
-      );
-      // Knob: defer the single-transfer cancel's completion delivery —
-      // building the window "timer fired (cancelTransfer retired the
-      // transfer), cancelAll snapshot lands next, completion still in
-      // transit".
-      fake.singleCancelDeliveryDelay = const Duration(milliseconds: 300);
+  group('race discrimination: the "timer fires first" half (Windows/Linux shape)', () {
+    test(
+      'timer lands first, cancelAll arrives later → Timeout (first trigger decides the type)',
+      () async {
+        final (fake, _, _, inEp, _) = await _open(
+          _interruptDevice(),
+          exclusive: false,
+        );
+        // Knob: defer the single-transfer cancel's completion delivery —
+        // building the window "timer fired (cancelTransfer retired the
+        // transfer), cancelAll snapshot lands next, completion still in
+        // transit".
+        fake.singleCancelDeliveryDelay = const Duration(milliseconds: 300);
 
-      // Attach assertions first (an error completing before its listener becomes an unhandled async error — inherent to Dart).
-      final timedCheck = expectLater(
-        inEp.read(64, timeout: const Duration(milliseconds: 30)),
-        throwsA(isA<UsbTimeoutException>()),
-      );
-      await Future<void>.delayed(const Duration(milliseconds: 60));
-      // The timer has fired and the completion is in transit (t+300ms) —
-      // cancelAll lands after it (the snapshot still catches the
-      // unsettled record): first trigger wins → Timeout, not Cancelled.
-      expect(
-        inEp.pending,
-        1,
-        reason:
-            '窗口成立性：退役 ≠ 终结——完成在途的'
-            ' timed 仍在表，cancelAll 快照才捕得到（§4.1.1）',
-      );
-      await inEp.cancelAll();
-      await timedCheck;
-    });
+        // Attach assertions first (an error completing before its listener becomes an unhandled async error — inherent to Dart).
+        final timedCheck = expectLater(
+          inEp.read(64, timeout: const Duration(milliseconds: 30)),
+          throwsA(isA<UsbTimeoutException>()),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 60));
+        // The timer has fired and the completion is in transit (t+300ms) —
+        // cancelAll lands after it (the snapshot still catches the
+        // unsettled record): first trigger wins → Timeout, not Cancelled.
+        expect(
+          inEp.pending,
+          1,
+          reason:
+              'window validity: retired ≠ settled — the timed transfer with its completion in transit'
+              ' stays in the table, so the cancelAll snapshot can still catch it',
+        );
+        await inEp.cancelAll();
+        await timedCheck;
+      },
+    );
 
     test(
-      '定时器先赢 × 同端点其它在飞：timed=Timeout、其它=Cancelled（cancelAll 所杀，非定时器误杀）',
+      'timer wins × other in-flight on the same endpoint: timed=Timeout, other=Cancelled (killed by cancelAll, not collateral damage from the timer)',
       () async {
         final (fake, _, _, inEp, _) = await _open(
           _interruptDevice(),
@@ -323,92 +359,130 @@ void main() {
         await inEp.cancelAll();
         await otherCheck;
         await timedCheck;
-        expect(inEp.pending, 0, reason: '双终结均离表');
+        expect(inEp.pending, 0, reason: 'both settlements leave the table');
         fake.checkDrained();
       },
     );
   });
 
-  group('并发双 timed 原子性（0103-C8——同步段判据检查 + 独占占位）', () {
-    test('双 timed 不得双双通过判据：恰一进系统、另一 Exclusive', () async {
-      final (_, _, _, inEp, _) = await _open(_interruptDevice());
+  group(
+    'concurrent double timed atomicity (criterion check + exclusive reservation in the synchronous section)',
+    () {
+      test(
+        'double timed must not both pass the criterion: exactly one enters the system, the other Exclusive',
+        () async {
+          final (_, _, _, inEp, _) = await _open(_interruptDevice());
 
-      final first = inEp.read(64, timeout: const Duration(milliseconds: 10));
-      final second = inEp.read(64, timeout: const Duration(seconds: 5));
-      await expectLater(
-        second,
-        throwsA(_exclusive()),
-        reason: '次调同步段即拒——余量几秒级（0182，不与定时器竞速）',
-      );
-      await expectLater(first, throwsA(isA<UsbTimeoutException>()));
-    });
-
-    test('占位在同步段内完成：首调返回即 pending=1、次调即时可判（无事件循环轮次）', () async {
-      final (_, _, _, inEp, _) = await _open(_interruptDevice());
-
-      final firstCheck = expectLater(
-        inEp.read(64, timeout: const Duration(seconds: 5)),
-        throwsA(isA<UsbTransferCancelledException>()),
-      );
-      expect(inEp.pending, 1, reason: '登记在 read 同步段内完成——判据检查与占位原子');
-      expectLater(
-        inEp.read(64, timeout: const Duration(seconds: 5)),
-        throwsA(_exclusive()),
-      );
-      await inEp.cancelAll();
-      await firstCheck;
-    });
-
-    test('IN/OUT 两端点各自独占：交叉并发不互相拒绝', () async {
-      final (_, _, _, inEp, outEp) = await _open(_interruptDevice());
-
-      final reading = inEp.read(64, timeout: const Duration(milliseconds: 10));
-      final writing = outEp.write(
-        Uint8List.fromList([1]),
-        timeout: const Duration(milliseconds: 10),
-      );
-      // Both enter the system (each endpoint has its own criterion) and each times out.
-      await expectLater(reading, throwsA(isA<UsbTimeoutException>()));
-      await expectLater(writing, throwsA(isA<UsbTimeoutException>()));
-    });
-  });
-
-  group('平台门控与 bulk 共存正向（§4.1.3/§4.3.2 分野）', () {
-    test('bulk 端点：timed 调用与并发 submit 完全共存（单传输超时载体）', () async {
-      final (fake, _, _, inEp, _) = await _open(_bulkDevice());
-
-      final held = inEp.submit(512); // concurrent in-flight transfer
-      await expectLater(
-        inEp.read(512, timeout: const Duration(milliseconds: 30)),
-        throwsA(isA<UsbTimeoutException>()),
-      );
-      fake.script([
-        complete(1, data: [6]),
-      ]);
-      expect((await held).data, [6], reason: '在飞者未被误杀');
-      fake.checkDrained();
-    });
-
-    test('Windows/Linux 形态（旋钮 false）：interrupt timed 无独占、走单传输取消', () async {
-      final (fake, _, _, inEp, _) = await _open(
-        _interruptDevice(),
-        exclusive: false,
+          final first = inEp.read(
+            64,
+            timeout: const Duration(milliseconds: 10),
+          );
+          final second = inEp.read(64, timeout: const Duration(seconds: 5));
+          await expectLater(
+            second,
+            throwsA(_exclusive()),
+            reason:
+                'the second call is rejected in its synchronous section — the margin is seconds-scale (no racing the timer)',
+          );
+          await expectLater(first, throwsA(isA<UsbTimeoutException>()));
+        },
       );
 
-      final held = inEp.submit(
-        64,
-      ); // in flight (not a rejection criterion in the non-macOS shape)
-      await expectLater(
-        inEp.read(64, timeout: const Duration(milliseconds: 30)),
-        throwsA(isA<UsbTimeoutException>()),
-        reason: '单传输取消载体俱在——timed 与并发在飞共存（§4.3.2 第二款）',
+      test(
+        'the reservation completes inside the synchronous section: pending=1 right after the first call returns, the second call decidable immediately (no event-loop turn)',
+        () async {
+          final (_, _, _, inEp, _) = await _open(_interruptDevice());
+
+          final firstCheck = expectLater(
+            inEp.read(64, timeout: const Duration(seconds: 5)),
+            throwsA(isA<UsbTransferCancelledException>()),
+          );
+          expect(
+            inEp.pending,
+            1,
+            reason:
+                'registration completes within the synchronous section of read — criterion check and reservation are atomic',
+          );
+          expectLater(
+            inEp.read(64, timeout: const Duration(seconds: 5)),
+            throwsA(_exclusive()),
+          );
+          await inEp.cancelAll();
+          await firstCheck;
+        },
       );
-      fake.script([
-        complete(1, data: [8]),
-      ]);
-      expect((await held).data, [8], reason: '单传输取消未误杀在飞者');
-      fake.checkDrained();
-    });
+
+      test(
+        'IN/OUT endpoints hold exclusivity separately: crossing concurrency does not reject each other',
+        () async {
+          final (_, _, _, inEp, outEp) = await _open(_interruptDevice());
+
+          final reading = inEp.read(
+            64,
+            timeout: const Duration(milliseconds: 10),
+          );
+          final writing = outEp.write(
+            Uint8List.fromList([1]),
+            timeout: const Duration(milliseconds: 10),
+          );
+          // Both enter the system (each endpoint has its own criterion) and each times out.
+          await expectLater(reading, throwsA(isA<UsbTimeoutException>()));
+          await expectLater(writing, throwsA(isA<UsbTimeoutException>()));
+        },
+      );
+    },
+  );
+
+  group('platform gating and positive bulk coexistence (demarcation)', () {
+    test(
+      'bulk endpoint: a timed call fully coexists with concurrent submit (single-transfer timeout vehicle)',
+      () async {
+        final (fake, _, _, inEp, _) = await _open(_bulkDevice());
+
+        final held = inEp.submit(512); // concurrent in-flight transfer
+        await expectLater(
+          inEp.read(512, timeout: const Duration(milliseconds: 30)),
+          throwsA(isA<UsbTimeoutException>()),
+        );
+        fake.script([
+          complete(1, data: [6]),
+        ]);
+        expect((await held).data, [
+          6,
+        ], reason: 'the in-flight one was not collateral-killed');
+        fake.checkDrained();
+      },
+    );
+
+    test(
+      'Windows/Linux shape (knob false): interrupt timed has no exclusivity, uses single-transfer cancel',
+      () async {
+        final (fake, _, _, inEp, _) = await _open(
+          _interruptDevice(),
+          exclusive: false,
+        );
+
+        final held = inEp.submit(
+          64,
+        ); // in flight (not a rejection criterion in the non-macOS shape)
+        await expectLater(
+          inEp.read(64, timeout: const Duration(milliseconds: 30)),
+          throwsA(isA<UsbTimeoutException>()),
+          reason:
+              'the single-transfer cancel vehicle is fully present — timed coexists with concurrent in-flight',
+        );
+        fake.script([
+          complete(1, data: [8]),
+        ]);
+        expect(
+          (await held).data,
+          [8],
+          reason:
+              'the single-transfer cancel did not collateral-kill the in-flight one',
+        );
+        fake.checkDrained();
+      },
+    );
 
     // ----- Windows-face rerun: positive coexistence of timed
     // convenience calls with pipelines (live streams/sinks). The same
@@ -417,136 +491,173 @@ void main() {
     // cancel vehicle (CancelIoEx / DISCARDURB) means no rejection and
     // no collateral damage. -----
 
-    test('Windows 形态：interrupt timed × 活跃 stream 共存——不拒、不误杀', () async {
-      final (fake, _, _, inEp, _) = await _open(
-        _interruptDevice(),
-        exclusive: false,
-      );
+    test(
+      'Windows shape: interrupt timed × live stream coexist — no rejection, no collateral kill',
+      () async {
+        final (fake, _, _, inEp, _) = await _open(
+          _interruptDevice(),
+          exclusive: false,
+        );
 
-      final received = <Uint8List>[];
-      final sub = inEp.stream().listen(received.add);
-      await Future<void>.delayed(
-        Duration.zero,
-      ); // subscription refills enter the system (ids 1, 2)
+        final received = <Uint8List>[];
+        final sub = inEp.stream().listen(received.add);
+        await Future<void>.delayed(
+          Duration.zero,
+        ); // subscription refills enter the system (ids 1, 2)
 
-      await expectLater(
-        inEp.read(64, timeout: const Duration(milliseconds: 30)),
-        throwsA(isA<UsbTimeoutException>()),
-        reason: '活跃管道非拒绝判据（§4.3.2 第二款——判据仅 macOS interrupt）',
-      );
+        await expectLater(
+          inEp.read(64, timeout: const Duration(milliseconds: 30)),
+          throwsA(isA<UsbTimeoutException>()),
+          reason:
+              'a live pipeline is not a rejection criterion (the criterion is macOS interrupt only)',
+        );
 
-      // The stream pipeline survives the single-transfer cancel: in-flight refills deliver normally.
-      fake.script([
-        complete(1, data: [3]),
-        complete(2, data: [4]),
-      ]);
-      await fake.idle();
-      await sub.cancel();
-      expect(received, [
-        Uint8List.fromList([3]),
-        Uint8List.fromList([4]),
-      ], reason: 'timed 终结后管道存活、交付不受扰');
-      fake.checkDrained();
-    });
+        // The stream pipeline survives the single-transfer cancel: in-flight refills deliver normally.
+        fake.script([
+          complete(1, data: [3]),
+          complete(2, data: [4]),
+        ]);
+        await fake.idle();
+        await sub.cancel();
+        expect(
+          received,
+          [
+            Uint8List.fromList([3]),
+            Uint8List.fromList([4]),
+          ],
+          reason:
+              'the pipeline survives the timed settlement, deliveries undisturbed',
+        );
+        fake.checkDrained();
+      },
+    );
 
-    test('Windows 形态：interrupt timed write × 活跃 sink 共存——不拒、在飞不受扰', () async {
-      final (fake, _, _, _, outEp) = await _open(
-        _interruptDevice(),
-        exclusive: false,
-      );
+    test(
+      'Windows shape: interrupt timed write × live sink coexist — no rejection, in-flight undisturbed',
+      () async {
+        final (fake, _, _, _, outEp) = await _open(
+          _interruptDevice(),
+          exclusive: false,
+        );
 
-      final sink = outEp
-          .sink(); // no batching by default: add submits immediately (id 1)
-      sink.add(Uint8List.fromList(List.filled(64, 9)));
+        final sink = outEp
+            .sink(); // no batching by default: add submits immediately (id 1)
+        sink.add(Uint8List.fromList(List.filled(64, 9)));
 
-      await expectLater(
-        outEp.write(
-          Uint8List.fromList([1]),
-          timeout: const Duration(milliseconds: 30),
-        ),
-        throwsA(isA<UsbTimeoutException>()),
-        reason: 'timed write 与活跃 sink 共存（macOS 形态此场景为 Exclusive）',
-      );
+        await expectLater(
+          outEp.write(
+            Uint8List.fromList([1]),
+            timeout: const Duration(milliseconds: 30),
+          ),
+          throwsA(isA<UsbTimeoutException>()),
+          reason:
+              'timed write coexists with a live sink (this scenario is Exclusive in the macOS shape)',
+        );
 
-      fake.script([complete(1, actualLength: 64)]);
-      await sink.close(); // in-flight write settles → done completes normally
-      fake.checkDrained();
-    });
+        fake.script([complete(1, actualLength: 64)]);
+        await sink.close(); // in-flight write settles → done completes normally
+        fake.checkDrained();
+      },
+    );
 
-    test('超时两极：负时长同步 ArgumentError、null 不限时照常（0086-C3）', () async {
-      final (fake, _, _, inEp, _) = await _open(_interruptDevice());
+    test(
+      'timeout extremes: negative duration throws ArgumentError synchronously, null stays untimed',
+      () async {
+        final (fake, _, _, inEp, _) = await _open(_interruptDevice());
 
-      expect(
-        () => inEp.read(64, timeout: const Duration(milliseconds: -1)),
-        throwsArgumentError,
-      );
-      final reading = inEp.read(
-        64,
-      ); // null = no time limit: no exclusivity required
-      fake.script([
-        complete(1, data: [5]),
-      ]);
-      expect(await reading, [5]);
-      fake.checkDrained();
-    });
+        expect(
+          () => inEp.read(64, timeout: const Duration(milliseconds: -1)),
+          throwsArgumentError,
+        );
+        final reading = inEp.read(
+          64,
+        ); // null = no time limit: no exclusivity required
+        fake.script([
+          complete(1, data: [5]),
+        ]);
+        expect(await reading, [5]);
+        fake.checkDrained();
+      },
+    );
 
-    test('untimed × 活跃管道共存（§4.3.2 首句放行半边——测试审查批：'
-        '既有 null 用例无管道在场）', () async {
-      // In the macOS shape the exclusivity criterion applies only to
-      // convenience calls with a timeout: untimed read/write with a live
-      // stream/sink run normally — pulling null into the criterion goes
-      // red here.
-      final (fake, _, _, inEp, outEp) = await _open(
-        _interruptDevice(),
-        exclusive: true,
-      );
+    test(
+      'untimed × live pipeline coexistence (the admission half of the first sentence — test-review batch:'
+      ' existing null cases had no pipeline present)',
+      () async {
+        // In the macOS shape the exclusivity criterion applies only to
+        // convenience calls with a timeout: untimed read/write with a live
+        // stream/sink run normally — pulling null into the criterion goes
+        // red here.
+        final (fake, _, _, inEp, outEp) = await _open(
+          _interruptDevice(),
+          exclusive: true,
+        );
 
-      final received = <Uint8List>[];
-      final sub = inEp.stream().listen(received.add);
-      await Future<void>.delayed(
-        Duration.zero,
-      ); // stream refills in flight (ids 1, 2)
+        final received = <Uint8List>[];
+        final sub = inEp.stream().listen(received.add);
+        await Future<void>.delayed(
+          Duration.zero,
+        ); // stream refills in flight (ids 1, 2)
 
-      final reading = inEp.read(64); // no timeout — no exclusivity required
-      final sink = outEp.sink();
-      final writing = outEp.write(Uint8List.fromList(List.filled(64, 7)));
+        final reading = inEp.read(64); // no timeout — no exclusivity required
+        final sink = outEp.sink();
+        final writing = outEp.write(Uint8List.fromList(List.filled(64, 7)));
 
-      // All lanes deliver normally (id order: 1, 2 stream, 3 read, 4
-      // write — the sink holds no id until add; matches the script).
-      fake.script([
-        complete(1, data: [1]),
-        complete(2, data: [2]),
-        complete(3, data: [3]),
-        complete(4, actualLength: 64),
-      ]);
-      expect(await reading, [3], reason: 'untimed read 不入独占判据');
-      expect(await writing, 64, reason: 'untimed write 不入独占判据');
-      await fake.idle();
-      await sub.cancel();
-      expect(received, hasLength(2), reason: 'stream 管道未被误杀');
-      await sink.close();
-      fake.checkDrained();
-    });
+        // All lanes deliver normally (id order: 1, 2 stream, 3 read, 4
+        // write — the sink holds no id until add; matches the script).
+        fake.script([
+          complete(1, data: [1]),
+          complete(2, data: [2]),
+          complete(3, data: [3]),
+          complete(4, actualLength: 64),
+        ]);
+        expect(await reading, [
+          3,
+        ], reason: 'untimed read is outside the exclusivity criterion');
+        expect(
+          await writing,
+          64,
+          reason: 'untimed write is outside the exclusivity criterion',
+        );
+        await fake.idle();
+        await sub.cancel();
+        expect(
+          received,
+          hasLength(2),
+          reason: 'the stream pipeline was not collateral-killed',
+        );
+        await sink.close();
+        fake.checkDrained();
+      },
+    );
   });
 
-  group('clearHalt（12 号票落地面，§7.5）', () {
-    test('活态调用：经后端到达且地址正确（测试审查批——原零断言）', () async {
-      final (fake, _, iface, inEp, outEp) = await _open(_interruptDevice());
-      await inEp.clearHalt();
-      await outEp.clearHalt();
-      expect(fake.clearHaltCalls, [
-        0x81,
-        0x02,
-      ], reason: '核心转发到达后端、端点地址逐次正确（fake 记录即语义）');
-      // The interface is not released: the record keeps accumulating.
-      await iface.endpoint(0x81).clearHalt();
-      expect(fake.clearHaltCalls, hasLength(3));
-    });
+  group('clearHalt', () {
+    test(
+      'live-state call: reaches the backend with correct addresses (test-review batch: originally zero assertions)',
+      () async {
+        final (fake, _, iface, inEp, outEp) = await _open(_interruptDevice());
+        await inEp.clearHalt();
+        await outEp.clearHalt();
+        expect(
+          fake.clearHaltCalls,
+          [0x81, 0x02],
+          reason:
+              'core forwarding reaches the backend, endpoint addresses correct each time (the fake record is the semantics)',
+        );
+        // The interface is not released: the record keeps accumulating.
+        await iface.endpoint(0x81).clearHalt();
+        expect(fake.clearHaltCalls, hasLength(3));
+      },
+    );
 
-    test('dead 态：同步 StateError（§8.1 端点随接口死）', () async {
-      final (_, _, iface, inEp, _) = await _open(_interruptDevice());
-      await iface.release();
-      expect(inEp.clearHalt, throwsStateError);
-    });
+    test(
+      'dead state: synchronous StateError (the endpoint dies with the interface)',
+      () async {
+        final (_, _, iface, inEp, _) = await _open(_interruptDevice());
+        await iface.release();
+        expect(inEp.clearHalt, throwsStateError);
+      },
+    );
   });
 }

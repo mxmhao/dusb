@@ -3,7 +3,7 @@
   "provenance": {
     "kind": "synthetic",
     "boundary": "illegal-length",
-    "origin": "bLength=200（0xC8）超出实际字节流 18——非法长度字段（testing §4.1 合成向量）",
+    "origin": "bLength=200 (0xC8) exceeds the actual 18-byte stream — illegal length field (synthetic vector)",
     "vid": "1234",
     "pid": "0002",
     "platform": "synthetic"

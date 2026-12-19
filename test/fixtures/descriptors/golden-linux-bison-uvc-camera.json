@@ -2,7 +2,7 @@
   "name": "golden-linux-bison-uvc-camera",
   "provenance": {
     "kind": "golden",
-    "origin": "真机抓取（2026-10-27）：Bison UVC 摄像头（High Speed，Bus 006 Dev 002）；/sys/bus/usb/devices/6-2/descriptors 快照 + sysfs 字符串缓存（键 = 描述符索引真值）；26 号票对拍副产物。病态形状：IAD 设备级类（ef/2/1）+ UVC 全家：IAD（0x0b 8B）与 VideoControl/VideoStreaming 类特定描述符（0x24 变长——最长 0x66/102B）+ 流接口 12 个 alt setting（alt 0 零端点 + alt 1–11 isoc 递增至 0x13fc=3x 1020——wMaxPacketSize 乘数位形态）",
+    "origin": "Captured from a real device (2026-10-27): Bison UVC camera (High Speed, Bus 006 Dev 002); /sys/bus/usb/devices/6-2/descriptors snapshot + sysfs string cache (keys = true descriptor indexes); parity-batch byproduct. Notable shape: IAD device-level class (ef/2/1) + full UVC family: IAD (0x0b 8B) and VideoControl/VideoStreaming class-specific descriptors (0x24 variable length — longest 0x66/102B) + streaming interface with 12 alt settings (alt 0 zero endpoints + alt 1-11 isoc increasing up to 0x13fc=3x 1020 — wMaxPacketSize multiplier-bit pattern)",
     "vid": "5986",
     "pid": "2130",
     "platform": "linux"

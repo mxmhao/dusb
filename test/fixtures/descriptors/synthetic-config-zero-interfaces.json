@@ -3,7 +3,7 @@
   "provenance": {
     "kind": "synthetic",
     "boundary": "zero-config",
-    "origin": "零长配置：wTotalLength=9 恰为配置头、bNumInterfaces=0——无任何接口的空配置（testing §4.1 合成向量）",
+    "origin": "Header-only config: wTotalLength=9 is exactly the config header and bNumInterfaces=0 — an empty configuration with no interfaces (synthetic vector)",
     "vid": "1234",
     "pid": "0003",
     "platform": "synthetic"

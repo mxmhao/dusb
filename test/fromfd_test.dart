@@ -38,86 +38,114 @@ void main() {
     return fakeDeviceFromVector(v);
   }
 
-  group('公开面 openFromFd（fake 注入缝）', () {
-    test('采用：描述符树装配 + 采用记录恰一次（fd 接管语义的观测面）', () async {
-      final fake = FakeUsbBackend()..fromFdDevice = vectorDevice();
-      debugBackend = fake;
+  group('public-face openFromFd (fake injection seam)', () {
+    test(
+      'adoption: descriptor tree assembly + exactly one adoption record (the observable face of fd-takeover semantics)',
+      () async {
+        final fake = FakeUsbBackend()..fromFdDevice = vectorDevice();
+        debugBackend = fake;
 
-      final handle = await UsbDeviceHandle.openFromFd(42);
-      addTearDown(handle.close);
+        final handle = await UsbDeviceHandle.openFromFd(42);
+        addTearDown(handle.close);
 
-      expect(fake.adoptedFds, [42], reason: '传入即让渡——恰一次采用记录');
-      // The open flow mirrors the enumeration path: descriptor tree plus
-      // active config (the GET_CONFIGURATION answer = the fake's
-      // activeConfiguration default of 1).
-      expect(handle.deviceDescriptor.vendorId, 0x0951);
-      expect(handle.configurations, isNotEmpty);
-      expect(handle.activeConfigurationNumber, 1);
-    });
+        expect(
+          fake.adoptedFds,
+          [42],
+          reason:
+              'handing over the fd transfers it — exactly one adoption record',
+        );
+        // The open flow mirrors the enumeration path: descriptor tree plus
+        // active config (the GET_CONFIGURATION answer = the fake's
+        // activeConfiguration default of 1).
+        expect(handle.deviceDescriptor.vendorId, 0x0951);
+        expect(handle.configurations, isNotEmpty);
+        expect(handle.activeConfigurationNumber, 1);
+      },
+    );
 
-    test('speed = 构造期快照穿透（fromFdSpeed 供给）', () async {
-      final fake = FakeUsbBackend()
-        ..fromFdDevice = vectorDevice()
-        ..fromFdSpeed = UsbSpeed.superSpeed;
-      debugBackend = fake;
+    test(
+      'speed = construction-time snapshot passthrough (fromFdSpeed supply)',
+      () async {
+        final fake = FakeUsbBackend()
+          ..fromFdDevice = vectorDevice()
+          ..fromFdSpeed = UsbSpeed.superSpeed;
+        debugBackend = fake;
 
-      final handle = await UsbDeviceHandle.openFromFd(7);
-      addTearDown(handle.close);
-      expect(handle.speed, UsbSpeed.superSpeed);
-    });
+        final handle = await UsbDeviceHandle.openFromFd(7);
+        addTearDown(handle.close);
+        expect(handle.speed, UsbSpeed.superSpeed);
+      },
+    );
 
-    test('speed 缺省 unknown（旧内核 GET_SPEED ENOTTY 降级的注入形态）', () async {
-      final fake = FakeUsbBackend()..fromFdDevice = vectorDevice();
-      debugBackend = fake;
+    test(
+      'speed defaults to unknown (the injected shape of the GET_SPEED ENOTTY downgrade on old kernels)',
+      () async {
+        final fake = FakeUsbBackend()..fromFdDevice = vectorDevice();
+        debugBackend = fake;
 
-      final handle = await UsbDeviceHandle.openFromFd(7);
-      addTearDown(handle.close);
-      expect(fake.fromFdSpeed, UsbSpeed.unknown);
-      expect(handle.speed, UsbSpeed.unknown);
-    });
+        final handle = await UsbDeviceHandle.openFromFd(7);
+        addTearDown(handle.close);
+        expect(fake.fromFdSpeed, UsbSpeed.unknown);
+        expect(handle.speed, UsbSpeed.unknown);
+      },
+    );
 
-    test('close 收口关 fd 恰一次；幂等二次 close 不重复关；其后 speed 同步 StateError', () async {
-      final fake = FakeUsbBackend()..fromFdDevice = vectorDevice();
-      debugBackend = fake;
+    test(
+      'close tears down and closes the fd exactly once; an idempotent second close does not close again; afterwards speed throws StateError synchronously',
+      () async {
+        final fake = FakeUsbBackend()..fromFdDevice = vectorDevice();
+        debugBackend = fake;
 
-      final handle = await UsbDeviceHandle.openFromFd(42);
-      await handle.close();
-      await handle.close(); // idempotent
+        final handle = await UsbDeviceHandle.openFromFd(42);
+        await handle.close();
+        await handle.close(); // idempotent
 
-      expect(fake.closedFds, [42], reason: 'close 收尾同步关 fd——恰一次');
-      expect(() => handle.speed, throwsStateError);
-    });
+        expect(fake.closedFds, [
+          42,
+        ], reason: 'close teardown closes the fd synchronously — exactly once');
+        expect(() => handle.speed, throwsStateError);
+      },
+    );
 
-    test('参数域从完成侧出（fd < 0 → Future ArgumentError，非同步抛）', () {
-      debugBackend = FakeUsbBackend();
-      final future = UsbDeviceHandle.openFromFd(-1);
-      // The static method itself does not throw (construction is async; errors surface from the completion side, as on the enumeration face).
-      expect(future, isA<Future<UsbDeviceHandle>>());
-      expect(future, throwsArgumentError);
-    });
+    test(
+      'argument domain surfaces from the completion side (fd < 0 → Future ArgumentError, not a synchronous throw)',
+      () {
+        debugBackend = FakeUsbBackend();
+        final future = UsbDeviceHandle.openFromFd(-1);
+        // The static method itself does not throw (construction is async; errors surface from the completion side, as on the enumeration face).
+        expect(future, isA<Future<UsbDeviceHandle>>());
+        expect(future, throwsArgumentError);
+      },
+    );
 
-    test('未编排采用源 → Future StateError（fake 剧本面惯例）', () {
-      debugBackend = FakeUsbBackend();
-      expect(UsbDeviceHandle.openFromFd(1), throwsStateError);
-    });
+    test(
+      'no scripted adoption source → Future StateError (fake script-surface convention)',
+      () {
+        debugBackend = FakeUsbBackend();
+        expect(UsbDeviceHandle.openFromFd(1), throwsStateError);
+      },
+    );
 
-    test('两台 fromFd 并存（多锚同插观测面的注入形态）', () async {
-      final fake = FakeUsbBackend()..fromFdDevice = vectorDevice();
-      debugBackend = fake;
+    test(
+      'two fromFd handles coexist (the injected shape of the multi-anchor simultaneous-plug observation face)',
+      () async {
+        final fake = FakeUsbBackend()..fromFdDevice = vectorDevice();
+        debugBackend = fake;
 
-      final a = await UsbDeviceHandle.openFromFd(5);
-      final b = await UsbDeviceHandle.openFromFd(6);
-      await a.close();
-      await b.close();
+        final a = await UsbDeviceHandle.openFromFd(5);
+        final b = await UsbDeviceHandle.openFromFd(6);
+        await a.close();
+        await b.close();
 
-      expect(fake.adoptedFds, [5, 6]);
-      expect(fake.closedFds, [5, 6]);
-    });
+        expect(fake.adoptedFds, [5, 6]);
+        expect(fake.closedFds, [5, 6]);
+      },
+    );
   });
 
-  group('Android 拒载面（debugAndroidHost 宿主模拟）', () {
+  group('Android rejection face (debugAndroidHost host simulation)', () {
     test(
-      'listDevices / listBuses / requestDevice 以 UnsupportedError 终结 + 指路文案',
+      'listDevices / listBuses / requestDevice settle as UnsupportedError + pointer message',
       () async {
         debugAndroidHost = true;
         debugBackend = FakeUsbBackend(devices: [vectorDevice()]);
@@ -141,17 +169,20 @@ void main() {
         expect(
           debugHintLog,
           contains('android-face-rejected'),
-          reason: '公开层拒载打点（一次性）',
+          reason: 'public-layer rejection logging (one-shot)',
         );
       },
     );
 
-    test('watchDevices 流错误（listen 时刻交付——注册失败同通道）', () async {
-      debugAndroidHost = true;
-      await expectLater(watchDevices(), emitsError(isA<UnsupportedError>()));
-    });
+    test(
+      'watchDevices stream error (delivered at listen time — registration failure on the same channel)',
+      () async {
+        debugAndroidHost = true;
+        await expectLater(watchDevices(), emitsError(isA<UnsupportedError>()));
+      },
+    );
 
-    test('打点一次性：二次拒载不重复提示', () async {
+    test('one-shot logging: a second rejection does not log again', () async {
       debugAndroidHost = true;
       debugBackend = FakeUsbBackend();
       await expectLater(listDevices(), throwsUnsupportedError);
@@ -162,76 +193,91 @@ void main() {
       );
     });
 
-    test('openFromFd 在 Android 宿主照常放行（唯一打开入口）', () async {
-      debugAndroidHost = true;
-      final fake = FakeUsbBackend()..fromFdDevice = vectorDevice();
-      debugBackend = fake;
+    test(
+      'openFromFd is still allowed on an Android host (the sole open entry)',
+      () async {
+        debugAndroidHost = true;
+        final fake = FakeUsbBackend()..fromFdDevice = vectorDevice();
+        debugBackend = fake;
 
-      final handle = await UsbDeviceHandle.openFromFd(9);
-      await handle.close();
-      expect(fake.adoptedFds, [9]);
-    });
+        final handle = await UsbDeviceHandle.openFromFd(9);
+        await handle.close();
+        expect(fake.adoptedFds, [9]);
+      },
+    );
   });
 
-  group('Linux 后端纵深守卫（公开层拒载之外的兜底；不触 FFI）', () {
-    test('listDevices / listBuses 守卫先于 sysfs 访问', () {
-      debugAndroidHost = true;
-      final backend = LinuxBackend();
-      expect(backend.listDevices, throwsUnsupportedError);
-      expect(backend.listBuses, throwsUnsupportedError);
-    });
+  group(
+    'Linux backend depth guards (fallback beyond the public-layer rejection; no FFI touched)',
+    () {
+      test('listDevices / listBuses guards precede sysfs access', () {
+        debugAndroidHost = true;
+        final backend = LinuxBackend();
+        expect(backend.listDevices, throwsUnsupportedError);
+        expect(backend.listBuses, throwsUnsupportedError);
+      });
 
-    test('watchDevices 守卫先于 netlink socket 创建', () {
-      debugAndroidHost = true;
-      final backend = LinuxBackend();
-      expect(
-        () => backend.watchDevices(onEvent: (_) {}),
-        throwsUnsupportedError,
-      );
-    });
-
-    test('桌面宿主（非 Android）零影响：守卫不触发', () async {
-      debugAndroidHost = false;
-      final backend = LinuxBackend();
-      // Without a sysfs root (macOS/Windows test hosts) → empty lists
-      // (no crash, no FFI); on a real Linux host sysfs exists, so normal
-      // enumeration output is the positive criterion that the guard did
-      // not fire — assert entry types only, never a device count (the
-      // attached set is random).
-      if (!Directory('/sys/bus/usb/devices').existsSync()) {
-        expect(await backend.listDevices(), isEmpty);
-        expect(backend.listBuses(), isEmpty);
-      } else {
+      test('watchDevices guard precedes netlink socket creation', () {
+        debugAndroidHost = true;
+        final backend = LinuxBackend();
         expect(
-          await backend.listDevices(),
-          everyElement(isA<BackendDeviceInfo>()),
+          () => backend.watchDevices(onEvent: (_) {}),
+          throwsUnsupportedError,
         );
-        expect(backend.listBuses(), everyElement(isA<BackendBusInfo>()));
-      }
-    });
-  });
+      });
 
-  group('GET_SPEED 速度码纯函数（nusb device.rs:541-554 对位）', () {
-    test('1=low 2=full 3=high 5=superSpeed 6=superSpeedPlus', () {
-      expect(usbSpeedFromGetSpeedCode(1), UsbSpeed.low);
-      expect(usbSpeedFromGetSpeedCode(2), UsbSpeed.full);
-      expect(usbSpeedFromGetSpeedCode(3), UsbSpeed.high);
-      expect(usbSpeedFromGetSpeedCode(5), UsbSpeed.superSpeed);
-      expect(usbSpeedFromGetSpeedCode(6), UsbSpeed.superSpeedPlus);
-    });
-
-    test('4=无线 USB 不支持 / 0 / 表外码 → null（调用侧降 unknown）', () {
-      expect(
-        usbSpeedFromGetSpeedCode(4),
-        isNull,
-        reason: 'wireless USB——nusb 同款不映射',
+      test(
+        'desktop host (non-Android) zero impact: guards do not fire',
+        () async {
+          debugAndroidHost = false;
+          final backend = LinuxBackend();
+          // Without a sysfs root (macOS/Windows test hosts) → empty lists
+          // (no crash, no FFI); on a real Linux host sysfs exists, so normal
+          // enumeration output is the positive criterion that the guard did
+          // not fire — assert entry types only, never a device count (the
+          // attached set is random).
+          if (!Directory('/sys/bus/usb/devices').existsSync()) {
+            expect(await backend.listDevices(), isEmpty);
+            expect(backend.listBuses(), isEmpty);
+          } else {
+            expect(
+              await backend.listDevices(),
+              everyElement(isA<BackendDeviceInfo>()),
+            );
+            expect(backend.listBuses(), everyElement(isA<BackendBusInfo>()));
+          }
+        },
       );
-      expect(usbSpeedFromGetSpeedCode(0), isNull);
-      expect(usbSpeedFromGetSpeedCode(99), isNull);
-    });
+    },
+  );
 
-    test('ioctl 号黄金向量（_IO(U, 31) = 0x0000551F）', () {
-      expect(usbdevfsGetSpeed, 0x0000551F);
-    });
-  });
+  group(
+    'GET_SPEED speed-code pure function (parity with nusb device.rs:541-554)',
+    () {
+      test('1=low 2=full 3=high 5=superSpeed 6=superSpeedPlus', () {
+        expect(usbSpeedFromGetSpeedCode(1), UsbSpeed.low);
+        expect(usbSpeedFromGetSpeedCode(2), UsbSpeed.full);
+        expect(usbSpeedFromGetSpeedCode(3), UsbSpeed.high);
+        expect(usbSpeedFromGetSpeedCode(5), UsbSpeed.superSpeed);
+        expect(usbSpeedFromGetSpeedCode(6), UsbSpeed.superSpeedPlus);
+      });
+
+      test(
+        '4 = wireless USB unsupported / 0 / off-table codes → null (caller downgrades to unknown)',
+        () {
+          expect(
+            usbSpeedFromGetSpeedCode(4),
+            isNull,
+            reason: 'wireless USB — unmapped, same as nusb',
+          );
+          expect(usbSpeedFromGetSpeedCode(0), isNull);
+          expect(usbSpeedFromGetSpeedCode(99), isNull);
+        },
+      );
+
+      test('ioctl number golden vector (_IO(U, 31) = 0x0000551F)', () {
+        expect(usbdevfsGetSpeed, 0x0000551F);
+      });
+    },
+  );
 }

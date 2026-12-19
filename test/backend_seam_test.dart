@@ -17,23 +17,29 @@ void main() {
   setUp(resetBackend);
   tearDown(resetBackend);
 
-  group('注入与惰性启动（testing §2.2.1/§2.2.2）', () {
-    test('注入的后端成为活动后端；ensureBackend 幂等', () {
-      final stub = _StubBackend();
-      debugBackend = stub;
-      expect(identical(ensureBackend(), stub), isTrue);
-      // Repeated retrieval after startup yields the same instance (lazy start happens exactly once)
-      expect(identical(ensureBackend(), stub), isTrue);
-    });
+  group('injection and lazy startup', () {
+    test(
+      'the injected backend becomes the active one; ensureBackend is idempotent',
+      () {
+        final stub = _StubBackend();
+        debugBackend = stub;
+        expect(identical(ensureBackend(), stub), isTrue);
+        // Repeated retrieval after startup yields the same instance (lazy start happens exactly once)
+        expect(identical(ensureBackend(), stub), isTrue);
+      },
+    );
 
-    test('未启动时可换注入，后值胜出', () {
-      debugBackend = _StubBackend();
-      final second = _StubBackend();
-      debugBackend = second;
-      expect(identical(ensureBackend(), second), isTrue);
-    });
+    test(
+      'before startup the injection can be swapped; the later value wins',
+      () {
+        debugBackend = _StubBackend();
+        final second = _StubBackend();
+        debugBackend = second;
+        expect(identical(ensureBackend(), second), isTrue);
+      },
+    );
 
-    test('resetBackend 后可再注入新后端', () {
+    test('after resetBackend a new backend can be injected', () {
       debugBackend = _StubBackend();
       ensureBackend();
       resetBackend();
@@ -42,93 +48,119 @@ void main() {
       expect(identical(ensureBackend(), fresh), isTrue);
     });
 
-    test('活动后端可正常使用（枚举原语接线）', () async {
-      final stub = _StubBackend();
-      debugBackend = stub;
-      expect(await ensureBackend().listDevices(), isEmpty);
-    });
+    test(
+      'the active backend works as usual (enumeration primitives wired)',
+      () async {
+        final stub = _StubBackend();
+        debugBackend = stub;
+        expect(await ensureBackend().listDevices(), isEmpty);
+      },
+    );
   });
 
-  group('注入时机执法（testing §2.2.2）', () {
-    test('已启动后再注入抛 StateError', () {
+  group('injection-timing enforcement', () {
+    test('injecting after startup throws StateError', () {
       debugBackend = _StubBackend();
       ensureBackend();
       expect(() => debugBackend = _StubBackend(), throwsStateError);
     });
 
-    test('置 null 同受执法——撤换后端必须走 resetBackend', () {
-      debugBackend = _StubBackend();
-      ensureBackend();
-      expect(() => debugBackend = null, throwsStateError);
-    });
-
-    test('执法措辞平台中立（不提泵 / 平台名，指向 resetBackend）', () {
-      debugBackend = _StubBackend();
-      ensureBackend();
-      Object? caught;
-      try {
+    test(
+      'setting null is enforced alike — replacing the backend must go through resetBackend',
+      () {
         debugBackend = _StubBackend();
-      } on StateError catch (e) {
-        caught = e;
-      }
-      expect(caught, isA<StateError>(), reason: '已启动后注入必须抛 StateError');
-      final message = (caught as StateError).message;
-      expect(message, contains('resetBackend'));
-      for (final forbiddenTerm in ['macOS', 'Windows', 'Linux', '泵']) {
-        expect(
-          message,
-          isNot(contains(forbiddenTerm)),
-          reason: '措辞必须平台中立（Windows 无泵，对应物是事件机制建立）',
-        );
-      }
-    });
+        ensureBackend();
+        expect(() => debugBackend = null, throwsStateError);
+      },
+    );
 
-    test('未启动时不执法（首用前注入自由）', () {
+    test(
+      'enforcement wording is platform-neutral (no pump / platform names, points at resetBackend)',
+      () {
+        debugBackend = _StubBackend();
+        ensureBackend();
+        Object? caught;
+        try {
+          debugBackend = _StubBackend();
+        } on StateError catch (e) {
+          caught = e;
+        }
+        expect(
+          caught,
+          isA<StateError>(),
+          reason: 'injection after startup must throw StateError',
+        );
+        final message = (caught as StateError).message;
+        expect(message, contains('resetBackend'));
+        for (final forbiddenTerm in ['macOS', 'Windows', 'Linux', 'pump']) {
+          expect(
+            message,
+            isNot(contains(forbiddenTerm)),
+            reason:
+                'wording must be platform-neutral (Windows has no pump; the counterpart is event-mechanism setup)',
+          );
+        }
+      },
+    );
+
+    test('no enforcement before startup (injection free until first use)', () {
       debugBackend = _StubBackend();
       expect(() => debugBackend = null, returnsNormally);
     });
   });
 
-  group('resetBackend 拆除语义（testing §2.2.5，0059 C5）', () {
-    test('已启动的 reset 同步拆除活动后端（dispose 恰一次）', () {
-      final active = _StubBackend();
-      debugBackend = active;
-      ensureBackend();
-      resetBackend();
-      expect(active.disposeCount, 1);
-      resetBackend(); // idempotent: no second dispose
-      expect(active.disposeCount, 1);
-    });
+  group('resetBackend teardown semantics', () {
+    test(
+      'a started reset tears the active backend down synchronously (dispose exactly once)',
+      () {
+        final active = _StubBackend();
+        debugBackend = active;
+        ensureBackend();
+        resetBackend();
+        expect(active.disposeCount, 1);
+        resetBackend(); // idempotent: no second dispose
+        expect(active.disposeCount, 1);
+      },
+    );
 
-    test('未激活的注入不被 dispose（从未注册即无拆除义务）', () {
-      final idle = _StubBackend();
-      debugBackend = idle; // injected only, never used
-      resetBackend();
-      expect(idle.disposeCount, 0);
-    });
+    test(
+      'an unactivated injection is not disposed (never registered, no teardown duty)',
+      () {
+        final idle = _StubBackend();
+        debugBackend = idle; // injected only, never used
+        resetBackend();
+        expect(idle.disposeCount, 0);
+      },
+    );
 
-    test('reset 后旧后端不再持有活动位（再注入走新实例）', () {
-      final old = _StubBackend();
-      debugBackend = old;
-      ensureBackend();
-      resetBackend();
-      final fresh = _StubBackend();
-      debugBackend = fresh;
-      expect(identical(ensureBackend(), fresh), isTrue);
-      expect(old.disposeCount, 1);
-      expect(fresh.disposeCount, 0);
-    });
+    test(
+      'after reset the old backend no longer holds the active slot (re-injection takes a fresh instance)',
+      () {
+        final old = _StubBackend();
+        debugBackend = old;
+        ensureBackend();
+        resetBackend();
+        final fresh = _StubBackend();
+        debugBackend = fresh;
+        expect(identical(ensureBackend(), fresh), isTrue);
+        expect(old.disposeCount, 1);
+        expect(fresh.disposeCount, 0);
+      },
+    );
   });
 
-  group('契约类型', () {
-    test('BackendDeviceId 等值按 nativeKey（同一插入会话内相等）', () {
-      const a = BackendDeviceId(portChain: [1, 2], nativeKey: 42);
-      const b = BackendDeviceId(portChain: [3], nativeKey: 42);
-      const c = BackendDeviceId(portChain: [1, 2], nativeKey: 43);
-      expect(a == b, isTrue);
-      expect(a.hashCode, b.hashCode);
-      expect(a == c, isFalse);
-    });
+  group('contract types', () {
+    test(
+      'BackendDeviceId equality by nativeKey (equal within one plug session)',
+      () {
+        const a = BackendDeviceId(portChain: [1, 2], nativeKey: 42);
+        const b = BackendDeviceId(portChain: [3], nativeKey: 42);
+        const c = BackendDeviceId(portChain: [1, 2], nativeKey: 43);
+        expect(a == b, isTrue);
+        expect(a.hashCode, b.hashCode);
+        expect(a == c, isFalse);
+      },
+    );
   });
 }
 

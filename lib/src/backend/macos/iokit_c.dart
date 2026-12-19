@@ -1220,8 +1220,8 @@ final class CFPlugIn {
       );
       if (kr != kIOReturnSuccess || out.value == nullptr) {
         throw StateError(
-          'dusb：QueryInterface 失败（0x${kr.toRadixString(16)}）——'
-          'Apple 文档称永不失败（nusb 同样判空）',
+          'dusb: QueryInterface failed (0x${kr.toRadixString(16)}) — '
+          'Apple documents it as never failing (nusb null-checks alike)',
         );
       }
       return out.value;

@@ -3,7 +3,7 @@
   "provenance": {
     "kind": "synthetic",
     "boundary": "iinterface-matrix",
-    "origin": "0143 queryInterfaceString 缝载体（0141 批二，用户确认七面缝 2026-11-30）：单配置三接口矩阵——IF0 双 alt（alt0 iInterface=2 / alt1 iInterface=3，首 alt setting 判据载体）+ IF1 iInterface=0（零值短路面）。接口串索引 2/3 与 iManufacturer=1 分置——查询命中必须来自接口描述符的 iInterface 而非设备描述符索引（字符串索引空间共享下的区分性验证）；strings 无 index 0——核心若未短路而发 index 0 读，fake 将交 LANGID 描述符（非 null）即红",
+    "origin": "queryInterfaceString seam vector: single-configuration three-interface matrix — IF0 dual alt (alt0 iInterface=2 / alt1 iInterface=3, first-alt-setting criterion carrier) + IF1 iInterface=0 (zero-value short-circuit case). Interface string indexes 2/3 kept separate from iManufacturer=1 — a query hit must come from the interface descriptor's iInterface, not from a device-descriptor index (distinctness check under the shared string-index space); strings has no index 0 — if the core fails to short-circuit and issues an index-0 read, the fake hands back the LANGID descriptor (non-null) and the test fails",
     "vid": "aaaa",
     "pid": "0143",
     "platform": "synthetic"

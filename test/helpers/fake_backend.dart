@@ -675,7 +675,7 @@ class FakeUsbBackend implements UsbBackend {
     final device = fromFdDevice;
     if (device == null) {
       throw StateError(
-        'fake: openFromFd not scripted (set fromFdDevice first, 0140)',
+        'fake: openFromFd not scripted (set fromFdDevice first)',
       );
     }
     if (device.isGone) {
@@ -846,7 +846,9 @@ class FakeUsbBackend implements UsbBackend {
     if (throwOnNextSubmission) {
       throwOnNextSubmission =
           false; // The knob is consumed exactly once (single-shot).
-      throw StateError('fake: 违约注入——submit 同步抛（throwOnNextSubmission）');
+      throw StateError(
+        'fake: contract-break injection — submit throws synchronously (throwOnNextSubmission)',
+      );
     }
     if (_subs.containsKey(transferId)) {
       throw StateError('fake: transferId $transferId already in flight');
@@ -1456,7 +1458,9 @@ class FakeInterfaceHandle implements BackendInterfaceHandle {
   /// isomorphic with the three platforms).
   void _guardReleased() {
     if (_released) {
-      throw StateError('dusb：接口 $interfaceNumber 已归还（fake 后端）');
+      throw StateError(
+        'dusb: interface $interfaceNumber already released (fake backend)',
+      );
     }
   }
 

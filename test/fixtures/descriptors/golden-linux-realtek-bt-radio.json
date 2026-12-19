@@ -2,7 +2,7 @@
   "name": "golden-linux-realtek-bt-radio",
   "provenance": {
     "kind": "golden",
-    "origin": "真机抓取（2026-10-27）：Realtek 蓝牙无线电（Full Speed，Bus 004 Dev 018）；/sys/bus/usb/devices/4-4/descriptors 快照 + sysfs 字符串缓存（键 = 描述符索引真值）；26 号票对拍副产物。病态形状：设备级 Wireless 类（e0/1/1）+ 双接口（bNumInterfaces=2）+ 接口 1 六个 alt setting（alt 0 双 bulk + alt 1–5 双 isoc 递增 wMaxPacketSize 9/17/25/33/49）——多接口 × 多 alt × isoc 端点形态",
+    "origin": "Captured from a real device (2026-10-27): Realtek Bluetooth radio (Full Speed, Bus 004 Dev 018); /sys/bus/usb/devices/4-4/descriptors snapshot + sysfs string cache (keys = true descriptor indexes); parity-batch byproduct. Notable shape: device-level Wireless class (e0/1/1) + dual interfaces (bNumInterfaces=2) + interface 1 with six alt settings (alt 0 dual bulk + alt 1-5 dual isoc with increasing wMaxPacketSize 9/17/25/33/49) — multi-interface x multi-alt x isoc endpoint pattern",
     "vid": "0bda",
     "pid": "4853",
     "platform": "linux"

@@ -154,25 +154,35 @@ final class _DeviceView {
 // ---------------------------------------------------------------------------
 
 ArgParser _buildParser() => ArgParser()
-  ..addFlag('help', abbr: 'h', negatable: false, help: '显示本用法说明。')
+  ..addFlag(
+    'help',
+    abbr: 'h',
+    negatable: false,
+    help: 'Show this usage message.',
+  )
   ..addFlag(
     'verbose',
     abbr: 'v',
     negatable: false,
-    help: '详细模式：打开设备，打印完整描述符树与字符串。',
+    help:
+        'Verbose mode: open the device and print the full descriptor tree and strings.',
   )
   ..addOption(
     'device',
     abbr: 'd',
-    help: '按 VID[:PID] 过滤，十六进制，如 -d 0951 或 -d 0951:1666。',
+    help: 'Filter by VID[:PID], hexadecimal, e.g. -d 8087 or -d 8087:8087.',
   )
-  ..addFlag('demo', negatable: false, help: '使用内置样本数据（实现未接入前的评审模式）。')
-  ..addFlag('version', negatable: false, help: '打印工具版本。')
+  ..addFlag(
+    'demo',
+    negatable: false,
+    help: 'Use built-in sample data (review mode before hardware wiring).',
+  )
+  ..addFlag('version', negatable: false, help: 'Print the tool version.')
   ..addCommand(
     'watch',
     ArgParser()
-      ..addOption('device', abbr: 'd', help: '同全局 -d。')
-      ..addFlag('demo', negatable: false, help: '使用内置样本数据。'),
+      ..addOption('device', abbr: 'd', help: 'Same as the global -d.')
+      ..addFlag('demo', negatable: false, help: 'Use built-in sample data.'),
   )
   ..addCommand(
     'control',
@@ -181,35 +191,40 @@ ArgParser _buildParser() => ArgParser()
         'device',
         abbr: 'd',
         mandatory: true,
-        help: '目标设备 VID[:PID]（十六进制；多匹配取第一个并警告）。',
+        help:
+            'Target device VID[:PID] (hexadecimal; on multiple matches, the first is used with a warning).',
       )
       ..addOption(
         'type',
         defaultsTo: 'standard',
         allowed: ['standard', 'class', 'vendor'],
-        help: '请求类型（对应 API 的 UsbRequestType.klass）。',
+        help: 'Request type (the API\'s UsbRequestType.klass).',
       )
       ..addOption(
         'recipient',
         defaultsTo: 'device',
         allowed: ['device', 'interface', 'endpoint'],
-        help: '接收方。',
+        help: 'Recipient.',
       )
       ..addOption(
         'request',
         mandatory: true,
-        help: 'bRequest，0x 前缀按十六进制，否则十进制。',
+        help: 'bRequest; a 0x prefix means hexadecimal, otherwise decimal.',
       )
-      ..addOption('value', defaultsTo: '0', help: 'wValue，解析规则同上。')
-      ..addOption('index', defaultsTo: '0', help: 'wIndex，解析规则同上。')
-      ..addOption('length', help: 'in：数据阶段长度（字节）。')
-      ..addOption('data', help: 'out：数据阶段内容，连续 hex（如 0003ff05）。')
+      ..addOption('value', defaultsTo: '0', help: 'wValue; parsed as above.')
+      ..addOption('index', defaultsTo: '0', help: 'wIndex; parsed as above.')
+      ..addOption('length', help: 'in: data-stage length in bytes.')
+      ..addOption(
+        'data',
+        help: 'out: data-stage payload as contiguous hex (e.g. 0003ff05).',
+      )
       ..addOption(
         'timeout',
         defaultsTo: '5000',
-        help: '超时（毫秒），0 = 不限时（非「立即超时」——API 层 Duration.zero 才是）。',
+        help:
+            'Timeout in milliseconds; 0 = untimed (not \'immediate timeout\' — that is the API\'s Duration.zero).',
       )
-      ..addFlag('demo', negatable: false, help: '使用内置样本数据。'),
+      ..addFlag('demo', negatable: false, help: 'Use built-in sample data.'),
   );
 
 // ---------------------------------------------------------------------------
@@ -247,7 +262,7 @@ Future<void> runCli(List<String> arguments) async {
   }
   if (results.flag('version')) {
     print(
-      'dusb $version（macOS 全链 / Windows 枚举·驱动·传输·hotplug / Linux 枚举·句柄链·传输·hotplug 已实装；其余面随实现图推进）',
+      'dusb $version (macOS full chain / Windows enumeration·drivers·transfers·hotplug / Linux enumeration·handle chain·transfers·hotplug implemented; the remaining surfaces advance with the implementation map)',
     );
     return;
   }
@@ -616,7 +631,9 @@ Future<void> _runWatch(ArgResults results) async {
   final d = results.option('device') == null || filtered.isEmpty
       ? _demoDevices[0]
       : filtered.first;
-  print('watching ... (demo 样本，3 个事件后结束；真实模式 Ctrl-C 退出)');
+  print(
+    'watching ... (demo samples, ends after 3 events; real mode exits with Ctrl-C)',
+  );
   await _emitWatch(true, d);
   await Future<void>.delayed(const Duration(seconds: 1));
   await _emitWatch(false, d);
@@ -640,7 +657,7 @@ Future<void> _runWatchReal(ArgResults results) async {
     _parseHex(parts[0], 'VID');
     if (parts.length > 1) _parseHex(parts[1], 'PID');
   }
-  print('watching ... (Ctrl-C 退出)');
+  print('watching ... (Ctrl-C to exit)');
   // Session cache: the backfill source for VID:PID and product name on
   // disconnect lines (UsbDeviceId does not carry them). Connected
   // writes, Disconnected removes — replacement writes are naturally
@@ -680,7 +697,7 @@ Future<void> _runWatchReal(ArgResults results) async {
   }
   await ProcessSignal.sigint.watch().first;
   await sub.cancel();
-  print('（已退出）');
+  print('(exited)');
   exit(0); // the resident pump isolate blocks natural exit — exit explicitly
 }
 
@@ -867,7 +884,9 @@ Future<void> _runControl(ArgResults results) async {
   // The direction is control's first positional argument:
   // … control -d 0951:1666 in --request 0 …
   if (results.rest.isEmpty || !{'in', 'out'}.contains(results.rest.first)) {
-    throw const FormatException('control 需要位置参数 in 或 out 指明方向');
+    throw const FormatException(
+      'control requires the positional argument in or out for direction',
+    );
   }
   // Validate -d up front: args 2.7's mandatory check is lazy (it throws
   // ArgumentError only when ArgResults.option is accessed) — without
@@ -876,7 +895,7 @@ Future<void> _runControl(ArgResults results) async {
   // explicit check routes missing -d down the same usage path as other
   // argument errors (argument errors take priority over --demo).
   if (results.option('device') == null) {
-    throw const FormatException('control 需要 -d VID[:PID]');
+    throw const FormatException('control requires -d VID[:PID]');
   }
   final dir = results.rest.first;
   final type = results.option('type')!;
@@ -891,13 +910,15 @@ Future<void> _runControl(ArgResults results) async {
   // Range validation (usage error, exit 2): the 8-byte SETUP bitfields
   // (double-checked at the API layer).
   if (request > 0xff) {
-    throw const FormatException('request 域为 0–255');
+    throw const FormatException('request out of range: 0-255');
   }
   if (value > 0xffff || index > 0xffff) {
-    throw const FormatException('value / index 域为 0–65535');
+    throw const FormatException('value / index out of range: 0-65535');
   }
   if (timeoutMs < 0) {
-    throw const FormatException('timeout 须为非负毫秒数（0 = 不限时）');
+    throw const FormatException(
+      'timeout must be non-negative milliseconds (0 = untimed)',
+    );
   }
 
   final int? length = lengthOption == null
@@ -908,21 +929,23 @@ Future<void> _runControl(ArgResults results) async {
   late final Uint8List outBytes;
   if (dir == 'in') {
     if (length == null) {
-      throw const FormatException('in 方向需要 --length');
+      throw const FormatException('the in direction requires --length');
     }
     if (length > 0xffff) {
-      throw const FormatException('length 域为 0–65535');
+      throw const FormatException('length out of range: 0-65535');
     }
     inLength = length;
   } else {
     if (dataHex == null) {
-      throw const FormatException('out 方向需要 --data');
+      throw const FormatException('the out direction requires --data');
     }
     if (dataHex.length.isOdd) {
-      throw const FormatException('--data 长度须为偶数个 hex 字符');
+      throw const FormatException(
+        '--data must be an even number of hex characters',
+      );
     }
     if (dataHex.length ~/ 2 > 0xffff) {
-      throw const FormatException('--data 域为 0–65535 字节');
+      throw const FormatException('--data out of range: 0-65535 bytes');
     }
     // Parse bytes up front: parsing inline after the echo line would
     // mix a bad hex value into "echo + usage" output and let --demo
@@ -934,8 +957,8 @@ Future<void> _runControl(ArgResults results) async {
 
   print(
     '→ control $dir $type/$recipient '
-    'request ${_hex2(request)} value ${_hex4(value)} '
-    'index ${_hex4(index)}'
+    'request 0x${_hex2(request)} value 0x${_hex4(value)} '
+    'index 0x${_hex4(index)}'
     '${dir == 'in' ? ' length $inLength' : ' data $outData'}',
   );
 
@@ -960,10 +983,12 @@ Future<void> _runControl(ArgResults results) async {
   final vidPid = results.option('device')!;
   final devices = _filterDevices(await listDevices(), vidPid);
   if (devices.isEmpty) {
-    throw UsbNotFoundException('dusb：没有匹配 $vidPid 的设备');
+    throw UsbNotFoundException('dusb: no device matches $vidPid');
   }
   if (devices.length > 1) {
-    stderr.writeln('警告：${devices.length} 台匹配 $vidPid，取第一台。');
+    stderr.writeln(
+      'warning: ${devices.length} devices match $vidPid; using the first one.',
+    );
   }
   final handle = await devices.first.open();
   try {
@@ -1139,11 +1164,13 @@ final List<_DeviceView> _demoDevices = [
 // ---------------------------------------------------------------------------
 
 void _printUsage(ArgParser parser) {
-  print('用法: dart run dusb [-v] [-d VID[:PID]] [--demo]     # 列设备');
-  print('      dart run dusb watch [-d VID[:PID]] [--demo]    # hotplug 事件');
+  print('usage: dart run dusb [-v] [-d VID[:PID]] [--demo]     # list devices');
+  print(
+    '      dart run dusb watch [-d VID[:PID]] [--demo]    # hotplug events',
+  );
   print(
     '      dart run dusb control -d VID:PID (in|out) '
-    '--request N [选项]    # 控制传输',
+    '--request N [options]    # control transfer',
   );
   print('');
   print(parser.usage);
@@ -1188,13 +1215,17 @@ List<_DeviceView> _filter(List<_DeviceView> devices, String? pattern) {
 
 int _parseHex(String s, String what) {
   final v = int.tryParse(s, radix: 16);
-  if (v == null) throw FormatException('$what 不是合法十六进制: $s');
+  if (v == null) throw FormatException('$what is not valid hexadecimal: $s');
   return v;
 }
 
 int _parseNum(String? s, String what) {
   final v = s == null ? null : int.tryParse(s);
-  if (v == null) throw FormatException('$what 不是合法整数（0x 前缀=十六进制）: $s');
+  if (v == null) {
+    throw FormatException(
+      '$what is not a valid integer (0x prefix = hexadecimal): $s',
+    );
+  }
   return v;
 }
 
@@ -1205,7 +1236,7 @@ Uint8List _parseHexBytes(String hex) {
   for (var i = 0; i < hex.length; i += 2) {
     final b = int.tryParse(hex.substring(i, i + 2), radix: 16);
     if (b == null) {
-      throw FormatException('--data 不是合法十六进制串: $hex');
+      throw FormatException('--data is not a valid hex string: $hex');
     }
     bytes.add(b);
   }

@@ -116,7 +116,7 @@ WalkerVector _decode(File file) {
 
   if (p('kind') != 'synthetic') {
     throw StateError(
-      '${file.path}: walker 向量全家族 synthetic（纯函数无硬件面），'
+      '${file.path}: the whole walker vector family is synthetic (a pure function with no hardware face), '
       'got ${provenance['kind']}',
     );
   }
@@ -131,36 +131,40 @@ WalkerVector _decode(File file) {
     final length = item['length'] as int?;
     final bytes = _hex(item['bytes'] as String? ?? '', file);
     if (descriptorType == null || length == null) {
-      throw StateError('${file.path}: expect 条目缺 descriptorType/length');
+      throw StateError(
+        '${file.path}: expect entry missing descriptorType/length',
+      );
     }
     // Cross-check the hand-written truth (not via the code under test):
     // each entry is self-consistent and byte-for-byte a blob prefix.
     if (length < 2) {
-      throw StateError('${file.path}: expect 条目 length $length < 2（walker 契约）');
+      throw StateError(
+        '${file.path}: expect entry length $length < 2 (walker contract)',
+      );
     }
     if (bytes.length != length) {
       throw StateError(
-        '${file.path}: expect 条目 bytes ${bytes.length} 字节 ≠ length $length',
+        '${file.path}: expect entry bytes ${bytes.length} != length $length',
       );
     }
     if (bytes[0] != length || bytes[1] != descriptorType) {
       throw StateError(
-        '${file.path}: expect 条目头两字节与 length/descriptorType 不一致'
-        '（bLength=${bytes[0]} bType=${bytes[1]}）',
+        '${file.path}: expect entry first two bytes inconsistent with length/descriptorType'
+        ' (bLength=${bytes[0]} bType=${bytes[1]})',
       );
     }
     if (offset + length > blob.length) {
       throw StateError(
-        '${file.path}: expect 条目偏移 $offset 长 $length 越 blob 界 '
-        '${blob.length}——手写真值互证失败',
+        '${file.path}: expect entry offset $offset length $length exceeds the blob bound '
+        '${blob.length} — hand-written truth cross-check failed',
       );
     }
     for (var i = 0; i < length; i++) {
       if (blob[offset + i] != bytes[i]) {
         throw StateError(
           '${file.path}: expect.bytes[$i]=0x${bytes[i].toRadixString(16)} '
-          '与 blob 偏移 ${offset + i}=0x${blob[offset + i].toRadixString(16)} '
-          '不一致——手写真值互证失败',
+          'differs from blob offset ${offset + i}=0x${blob[offset + i].toRadixString(16)} '
+          '— hand-written truth cross-check failed',
         );
       }
     }

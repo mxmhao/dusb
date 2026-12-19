@@ -412,16 +412,15 @@ final class TransferRegistry {
         // this combination is the Windows / Linux / fake counterpart.
         if (r.timerFired) {
           return UsbTimeoutException(
-            'dusb：传输超时（timeout 到期，单传输超时取消落地——'
-            'async-semantics §4.3.1/§5.1.7）',
+            'dusb: transfer timed out (timeout expired; settled by the '
+            'single-transfer timeout cancel)',
             osErrorCode: failed.platformCode,
             actualLength: partialLength,
             partialData: partialData,
           );
         }
         return UsbTransferCancelledException(
-          'dusb：传输被取消（cancelAll / close·release 收尾——'
-          'async-semantics §4.1/§8.1/§8.2）',
+          'dusb: transfer cancelled (cancelAll / close·release teardown)',
           osErrorCode: failed.platformCode,
           actualLength: partialLength,
           partialData: partialData,
@@ -430,44 +429,44 @@ final class TransferRegistry {
         // macOS bulk kernel-timeout completion code (a distinguishable
         // code value).
         return UsbTimeoutException(
-          'dusb：传输超时（内核超时完成，async-semantics §4.1.3/§5.1.7）',
+          'dusb: transfer timed out (kernel timeout completion)',
           osErrorCode: failed.platformCode,
           actualLength: partialLength,
           partialData: partialData,
         );
       case BackendTransferError.disconnected:
         return UsbTransferDisconnectedException(
-          'dusb：传输进行期间设备断开（async-semantics §6.1）',
+          'dusb: device disconnected while the transfer was in flight',
           osErrorCode: failed.platformCode,
           actualLength: partialLength,
           partialData: partialData,
         );
       case BackendTransferError.invalidated:
         return UsbTransferInvalidatedException(
-          'dusb：在飞传输因句柄废 IO 终结（reset / setConfiguration 生效——'
-          'async-semantics §6.6/§6.8，0072）',
+          'dusb: in-flight transfer finalized by handle IO invalidation '
+          '(reset / setConfiguration took effect)',
           osErrorCode: failed.platformCode,
           actualLength: partialLength,
           partialData: partialData,
         );
       case BackendTransferError.stall:
         return UsbStallException(
-          'dusb：端点 STALL——设备拒绝本次传输（clearHalt 后可重试）',
+          'dusb: endpoint STALL — the device refused this transfer (retryable after clearHalt)',
           osErrorCode: failed.platformCode,
           actualLength: partialLength,
           partialData: partialData,
         );
       case BackendTransferError.ambiguousStall:
         return UsbAmbiguousStallException(
-          'dusb：端点疑似 STALL 但无法排除链路错误（Windows ERROR_GEN_FAILURE'
-          '非单射，async-semantics §5.1.4）',
+          'dusb: endpoint possibly STALLed, but a link error cannot be '
+          'ruled out (Windows ERROR_GEN_FAILURE is non-injective)',
           osErrorCode: failed.platformCode,
           actualLength: partialLength,
           partialData: partialData,
         );
       case BackendTransferError.fault:
         return UsbFaultException(
-          'dusb：链路错误（overrun / 设备不响应等总线级 Fault）',
+          'dusb: link error (a bus-level Fault such as overrun / device not responding)',
           osErrorCode: failed.platformCode,
           actualLength: partialLength,
           partialData: partialData,
@@ -477,20 +476,21 @@ final class TransferRegistry {
         // -EINVAL) — same shape as parameter-domain interception; like
         // other, semantically carries no payload (always 0).
         return UsbInvalidTransferException(
-          'dusb：传输被内核以参数无效拒绝（async-semantics §5.1.1/§5.1.8）',
+          'dusb: transfer rejected by the kernel with invalid-argument',
           osErrorCode: failed.platformCode,
         );
       case BackendTransferError.other:
         // Submit system call failed: the transfer never went out, so no
         // payload is carried.
         return UsbOtherException(
-          'dusb：提交系统调用失败（async-semantics §7.2）',
+          'dusb: submit system call failed',
           osErrorCode: failed.platformCode,
         );
       case BackendTransferError.unknown:
         return UsbUnknownTransferException(
-          'dusb：未归入已知类别的传输完成状态（未来版本可能重映射——'
-          '调用方须保留兜底分支）',
+          'dusb: transfer completion state not in a known category (may '
+          'be remapped in a future version — callers must keep a fallback '
+          'branch)',
           osErrorCode: failed.platformCode,
           actualLength: partialLength,
           partialData: partialData,

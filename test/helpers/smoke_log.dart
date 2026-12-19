@@ -17,8 +17,8 @@ void printSmokeDevices(
   bool withDriver = false,
 }) {
   print(
-    'dusb-smoke[$os]: listDevices → ${devices.length} 台'
-    '${devices.isEmpty ? '（空列表——无外设下限形态）' : ''}',
+    'dusb-smoke[$os]: listDevices → ${devices.length} device(s)'
+    '${devices.isEmpty ? ' (empty list — the no-peripherals floor shape)' : ''}',
   );
   for (final d in devices) {
     final driver = withDriver ? ' driver=${d.driver ?? '-'}' : '';

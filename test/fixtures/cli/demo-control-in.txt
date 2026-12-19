@@ -1,2 +1,2 @@
-→ control in standard/device request 00 value 0000 index 0000 length 2
+→ control in standard/device request 0x00 value 0x0000 index 0x0000 length 2
 ← 2 bytes: 00 00

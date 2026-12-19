@@ -82,7 +82,9 @@ final class WindowsBackend implements UsbBackend {
     try {
       final info = conn.queryConnectionInfo();
       if (info == null) {
-        throw UsbDisconnectedException('dusb：父 hub 连接信息读取失败——设备已拔出或 hub 栈异常');
+        throw UsbDisconnectedException(
+          'dusb: parent hub connection info read failed — device unplugged, or the hub stack is abnormal',
+        );
       }
       return info.currentConfigurationValue;
     } finally {
@@ -112,8 +114,8 @@ final class WindowsBackend implements UsbBackend {
     final instanceId = deviceInstanceIdOf(id.nativeKey);
     if (instanceId == null) {
       throw UsbDisconnectedException(
-        'dusb：设备 devnode ${id.nativeKey} 不在'
-        '（已拔出或重枚举）',
+        'dusb: device devnode ${id.nativeKey} is gone '
+        '(unplugged or re-enumerated)',
       );
     }
     // Presence triple (parent hub open + _EX connection info + alive
@@ -121,8 +123,9 @@ final class WindowsBackend implements UsbBackend {
     // Disconnected, detected at open rather than later on claim.
     if (!probeDevicePresence(id.nativeKey)) {
       throw UsbDisconnectedException(
-        'dusb：设备 devnode ${id.nativeKey} 在场三连失败'
-        '（父 hub 连接不可开 / 连接信息不可读 / 端口非存活态）——已拔出',
+        'dusb: device devnode ${id.nativeKey} failed the liveness triple '
+        '(parent hub connection unopenable / connection info unreadable / '
+        'port not alive) — unplugged',
       );
     }
     return WindowsDeviceHandle.create(id.nativeKey, instanceId);
@@ -132,7 +135,7 @@ final class WindowsBackend implements UsbBackend {
   @override
   Future<BackendFdAdoption> openDeviceFromFd(int fd) async {
     throw UnsupportedError(
-      'dusb：openFromFd 仅 Linux / Android 支持（Windows 无 usbfs fd 形态，0140）',
+      'dusb: openFromFd is Linux / Android only (Windows has no usbfs fd form)',
     );
   }
 

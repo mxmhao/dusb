@@ -11,68 +11,71 @@ UsbControlRequest _req(UsbRequestType type, UsbRecipient recipient) =>
     UsbControlRequest(type: type, recipient: recipient, request: 0);
 
 void main() {
-  test('方向 × type × recipient 全矩阵（8 组合照 USB 规范 9.3）', () {
-    // IN (bit7 = 1).
-    expect(
-      assembleControlRequestType(
-        _req(UsbRequestType.standard, UsbRecipient.device),
-        isIn: true,
-      ),
-      0x80,
-    );
-    expect(
-      assembleControlRequestType(
-        _req(UsbRequestType.standard, UsbRecipient.interface),
-        isIn: true,
-      ),
-      0x81, // GET_INTERFACE / GET_STATUS(interface) shape
-    );
-    expect(
-      assembleControlRequestType(
-        _req(UsbRequestType.klass, UsbRecipient.endpoint),
-        isIn: true,
-      ),
-      0xa2,
-    );
-    expect(
-      assembleControlRequestType(
-        _req(UsbRequestType.vendor, UsbRecipient.other),
-        isIn: true,
-      ),
-      0xc3,
-    );
-    // OUT (bit7 = 0).
-    expect(
-      assembleControlRequestType(
-        _req(UsbRequestType.standard, UsbRecipient.device),
-        isIn: false,
-      ),
-      0x00, // SET_ADDRESS / SET_CONFIGURATION shape
-    );
-    expect(
-      assembleControlRequestType(
-        _req(UsbRequestType.standard, UsbRecipient.interface),
-        isIn: false,
-      ),
-      0x01, // SET_INTERFACE shape
-    );
-    expect(
-      assembleControlRequestType(
-        _req(UsbRequestType.klass, UsbRecipient.endpoint),
-        isIn: false,
-      ),
-      0x22, // class variant of CLEAR_FEATURE(endpoint)
-    );
-    expect(
-      assembleControlRequestType(
-        _req(UsbRequestType.vendor, UsbRecipient.device),
-        isIn: false,
-      ),
-      0x40, // vendor OUT shape like SET_REPORT
-    );
-  });
+  test(
+    'direction × type × recipient matrix (8 combinations per USB spec 9.3)',
+    () {
+      // IN (bit7 = 1).
+      expect(
+        assembleControlRequestType(
+          _req(UsbRequestType.standard, UsbRecipient.device),
+          isIn: true,
+        ),
+        0x80,
+      );
+      expect(
+        assembleControlRequestType(
+          _req(UsbRequestType.standard, UsbRecipient.interface),
+          isIn: true,
+        ),
+        0x81, // GET_INTERFACE / GET_STATUS(interface) shape
+      );
+      expect(
+        assembleControlRequestType(
+          _req(UsbRequestType.klass, UsbRecipient.endpoint),
+          isIn: true,
+        ),
+        0xa2,
+      );
+      expect(
+        assembleControlRequestType(
+          _req(UsbRequestType.vendor, UsbRecipient.other),
+          isIn: true,
+        ),
+        0xc3,
+      );
+      // OUT (bit7 = 0).
+      expect(
+        assembleControlRequestType(
+          _req(UsbRequestType.standard, UsbRecipient.device),
+          isIn: false,
+        ),
+        0x00, // SET_ADDRESS / SET_CONFIGURATION shape
+      );
+      expect(
+        assembleControlRequestType(
+          _req(UsbRequestType.standard, UsbRecipient.interface),
+          isIn: false,
+        ),
+        0x01, // SET_INTERFACE shape
+      );
+      expect(
+        assembleControlRequestType(
+          _req(UsbRequestType.klass, UsbRecipient.endpoint),
+          isIn: false,
+        ),
+        0x22, // class variant of CLEAR_FEATURE(endpoint)
+      );
+      expect(
+        assembleControlRequestType(
+          _req(UsbRequestType.vendor, UsbRecipient.device),
+          isIn: false,
+        ),
+        0x40, // vendor OUT shape like SET_REPORT
+      );
+    },
+  );
 
-  test('GET_DESCRIPTOR 复核：0x80 与 07 号票字符串路径同款', () {
+  test('GET_DESCRIPTOR recheck: 0x80, the same as the string-read path', () {
     // The descriptor path hardcodes bmRequestType: 0x80 (IN | Standard |
     // Device) — the general assembly function must produce the same value
     // for the same shape (the convergence point of the two paths).

@@ -22,60 +22,71 @@ import 'package:dusb/src/backend/owned_copyout.dart';
 import 'package:test/test.dart';
 
 void main() {
-  test('字节正确性与非 staging 别名：拷出恰一次、n 可短于暂存容量', () {
-    const cap = 512;
-    final staging = calloc<Uint8>(cap);
-    addTearDown(() => calloc.free(staging));
-    for (var i = 0; i < cap; i++) {
-      staging[i] = i & 0xff;
-    }
+  test(
+    'byte correctness and non-staging aliasing: copied out exactly once, n may be shorter than the staging capacity',
+    () {
+      const cap = 512;
+      final staging = calloc<Uint8>(cap);
+      addTearDown(() => calloc.free(staging));
+      for (var i = 0; i < cap; i++) {
+        staging[i] = i & 0xff;
+      }
 
-    // Copy out the full n.
-    final full = ownedCopyOut(staging, cap);
-    expect(full.length, cap);
-    expect(full, Uint8List.fromList(List.generate(cap, (i) => i & 0xff)));
+      // Copy out the full n.
+      final full = ownedCopyOut(staging, cap);
+      expect(full.length, cap);
+      expect(full, Uint8List.fromList(List.generate(cap, (i) => i & 0xff)));
 
-    // Short-n copy-out (the actualLength / partialLength shape — first n bytes, no residue).
-    final short = ownedCopyOut(staging, 300);
-    expect(short.length, 300);
-    expect(short, Uint8List.fromList(List.generate(300, (i) => i & 0xff)));
+      // Short-n copy-out (the actualLength / partialLength shape — first n bytes, no residue).
+      final short = ownedCopyOut(staging, 300);
+      expect(short.length, 300);
+      expect(short, Uint8List.fromList(List.generate(300, (i) => i & 0xff)));
 
-    // Not an alias of staging: writing staging back leaves delivered views unchanged (a real copy, not a view handoff).
-    staging[0] = 0xff;
-    expect(full[0], 0, reason: '交付物是 owned 副本，不随 staging 改写');
-    expect(short[0], 0);
-  });
+      // Not an alias of staging: writing staging back leaves delivered views unchanged (a real copy, not a view handoff).
+      staging[0] = 0xff;
+      expect(
+        full[0],
+        0,
+        reason: 'the delivery is an owned copy, unaffected by staging rewrites',
+      );
+      expect(short[0], 0);
+    },
+  );
 
-  test('多次调用独立性：全新目标、互不别名（「全新非池」契约 CI 钉）', () {
-    const n = 256;
-    final staging = calloc<Uint8>(n);
-    addTearDown(() => calloc.free(staging));
+  test(
+    'cross-call independence: fresh targets, no cross-aliasing (the fresh non-pooled contract pinned in CI)',
+    () {
+      const n = 256;
+      final staging = calloc<Uint8>(n);
+      addTearDown(() => calloc.free(staging));
 
-    for (var i = 0; i < n; i++) {
-      staging[i] = 0x11;
-    }
-    final first = ownedCopyOut(staging, n);
-    expect(first.every((b) => b == 0x11), isTrue);
+      for (var i = 0; i < n; i++) {
+        staging[i] = 0x11;
+      }
+      final first = ownedCopyOut(staging, n);
+      expect(first.every((b) => b == 0x11), isTrue);
 
-    // Second call with different content — if the target were reused (static block / pool slot), first would be rewritten.
-    for (var i = 0; i < n; i++) {
-      staging[i] = 0x22;
-    }
-    final second = ownedCopyOut(staging, n);
-    expect(second.every((b) => b == 0x22), isTrue);
-    expect(
-      first.every((b) => b == 0x11),
-      isTrue,
-      reason: '每次交付全新非池内存（0148–150 #14），前次交付物不被后次调用改写',
-    );
-    expect(identical(first, second), isFalse);
+      // Second call with different content — if the target were reused (static block / pool slot), first would be rewritten.
+      for (var i = 0; i < n; i++) {
+        staging[i] = 0x22;
+      }
+      final second = ownedCopyOut(staging, n);
+      expect(second.every((b) => b == 0x22), isTrue);
+      expect(
+        first.every((b) => b == 0x11),
+        isTrue,
+        reason:
+            'every delivery is fresh non-pooled memory; earlier deliveries are not rewritten by later calls',
+      );
+      expect(identical(first, second), isFalse);
 
-    // Non-aliasing: rewriting one delivery does not affect the other.
-    first[0] = 0x99;
-    expect(second[0], 0x22);
-  });
+      // Non-aliasing: rewriting one delivery does not affect the other.
+      first[0] = 0x99;
+      expect(second[0], 0x22);
+    },
+  );
 
-  test('staging 释放后交付物存活（生命周期观察——开放点 4 载体）', () {
+  test('the delivery outlives the staging release (lifetime observation)', () {
     const n = 1024;
     final staging = calloc<Uint8>(n);
     for (var i = 0; i < n; i++) {
@@ -90,7 +101,8 @@ void main() {
     expect(
       view.every((b) => b == 0xab),
       isTrue,
-      reason: '交付物内存自持（finalizer 管生命周期），与 staging 释放解耦',
+      reason:
+          'the delivery owns its memory (the finalizer manages the lifetime), decoupled from the staging release',
     );
     view[0] = 0x01; // writable view (asTypedList shape).
     expect(view[0], 0x01);

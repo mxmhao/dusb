@@ -3,7 +3,7 @@
   "provenance": {
     "kind": "synthetic",
     "boundary": "all-broken",
-    "origin": "首条（偏移 0）即 bLength=8 越剩余 5 字节——全坏形态：空表（无任何条目产出），不抛"
+    "origin": "First entry (offset 0) already has bLength=8 exceeding the 5 remaining bytes — all-broken shape: empty table (no entries produced), no throw"
   },
   "blob": "08 FF 01 02 03",
   "expect": []

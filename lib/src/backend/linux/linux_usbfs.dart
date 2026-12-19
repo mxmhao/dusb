@@ -142,7 +142,8 @@ int urbTypeForEndpoint(UsbEndpointType type) => switch (type) {
   UsbEndpointType.bulk => urbTypeBulk,
   UsbEndpointType.interrupt => urbTypeInterrupt,
   UsbEndpointType.control || UsbEndpointType.isochronous => throw StateError(
-    'dusb：端点型别 $type 不达 URB 传输缝（核心层执法面）',
+    'dusb: endpoint type $type never reaches the URB transfer seam '
+    '(core-layer enforcement face)',
   ),
 };
 
@@ -567,8 +568,8 @@ int netlinkUeventSocket() {
   final fd = _socket(afNetlink, sockRaw | sockCloexec, netlinkKobjectUevent);
   if (fd < 0) {
     throw StateError(
-      'dusb：NETLINK_KOBJECT_UEVENT socket 创建失败（errno '
-      '${currentErrno()}）——hotplug 注册不可用',
+      'dusb: NETLINK_KOBJECT_UEVENT socket creation failed (errno '
+      '${currentErrno()}) — hotplug registration unavailable',
     );
   }
   final addr = calloc<SockaddrNl>();
@@ -582,8 +583,8 @@ int netlinkUeventSocket() {
       final errno = currentErrno();
       _closeFd(fd); // discard the half-open socket
       throw StateError(
-        'dusb：uevent netlink bind（组 1）失败（errno $errno）'
-        '——hotplug 注册不可用',
+        'dusb: uevent netlink bind (group 1) failed (errno $errno) '
+        '— hotplug registration unavailable',
       );
     }
     return fd;
@@ -623,7 +624,7 @@ int usbfsOpenDeviceNode(int bus, int devnum) {
     if (fd < 0) {
       throw mapOpenErrno(
         currentErrno(),
-        '打开 ${usbDeviceNodePath(bus, devnum)}',
+        'opening ${usbDeviceNodePath(bus, devnum)}',
       );
     }
     return fd;
@@ -728,7 +729,10 @@ bool usbfsTrialMmapOk(int fd) {
 /// EINTR is retried away.
 Uint8List usbfsReadDescriptorBlob(int fd) {
   if (_lseek(fd, 0, seekSet) < 0) {
-    throw mapDescriptorBlobReadErrno(currentErrno(), 'lseek(描述符 blob 复位 0)');
+    throw mapDescriptorBlobReadErrno(
+      currentErrno(),
+      'lseek(descriptor blob rewind to 0)',
+    );
   }
   final chunks = <Uint8List>[];
   var total = 0;
@@ -740,7 +744,7 @@ Uint8List usbfsReadDescriptorBlob(int fd) {
       if (n < 0) {
         final errno = currentErrno();
         if (errno == eintr) continue;
-        throw mapDescriptorBlobReadErrno(errno, 'read(描述符 blob)');
+        throw mapDescriptorBlobReadErrno(errno, 'read(descriptor blob)');
       }
       // Copy out of the FFI buffer immediately (the next read overwrites).
       final chunk = Uint8List.fromList(buf.asTypedList(n));
@@ -769,14 +773,15 @@ UsbException mapOpenErrno(int errno, String what) => switch (errno) {
   // ENOENT = devtmpfs node gone after unplug (re-enumeration included);
   // ENODEV / ENXIO = node present but kernel device gone (removal race).
   enoent || enodev || enxio => UsbDisconnectedException(
-    'dusb：$what 时设备已不在（已拔出或重枚举换址）',
+    'dusb: device gone during $what (unplugged, or re-enumerated to another address)',
     osErrorCode: errno,
   ),
   eacces || eperm || erofs => UsbPermissionDeniedException(
-    'dusb：$what 权限不足（errno $errno）——普通用户需 udev 规则放行'
-    '（/etc/udev/rules.d/ 下如 SUBSYSTEM=="usb", ATTRS{idVendor}=="xxxx", '
-    'ATTRS{idProduct}=="yyyy", MODE="0666"，改后 udevadm control --reload '
-    '&& udevadm trigger 生效）或以 root 运行',
+    'dusb: permission denied for $what (errno $errno) — an unprivileged '
+    'user needs a udev rule to grant access (e.g. under '
+    '/etc/udev/rules.d/: SUBSYSTEM=="usb", ATTRS{idVendor}=="xxxx", '
+    'ATTRS{idProduct}=="yyyy", MODE="0666", then udevadm control --reload '
+    '&& udevadm trigger), or run as root',
     osErrorCode: errno,
   ),
   _ => _unknown(errno, what),
@@ -786,17 +791,21 @@ UsbException mapOpenErrno(int errno, String what) => switch (errno) {
 UsbException mapClaimErrno(int errno, String what) => switch (errno) {
   // EINVAL = interface number nonexistent / over 32; ENOENT likewise.
   einval || enoent => UsbNotFoundException(
-    'dusb：$what——接口号不存在（未配置或超出设备接口面）',
+    'dusb: $what — interface number nonexistent (device unconfigured, or outside its interface face)',
     osErrorCode: errno,
   ),
   ebusy => UsbBusyException(
-    'dusb：$what——接口被内核驱动或本进程其他句柄占用（-EBUSY）；'
-    '内核驱动持有面经 detachAndClaimInterface 原子接管',
+    'dusb: $what — interface held by a kernel driver or another handle of '
+    'this process (-EBUSY); a kernel-driver hold is taken over atomically '
+    'via detachAndClaimInterface',
     osErrorCode: errno,
   ),
-  enodev => UsbDisconnectedException('dusb：$what 时设备已断开', osErrorCode: errno),
+  enodev => UsbDisconnectedException(
+    'dusb: device disconnected during $what',
+    osErrorCode: errno,
+  ),
   eacces || eperm => UsbPermissionDeniedException(
-    'dusb：$what 权限不足（errno $errno——fd 降权面 / 节点权限）',
+    'dusb: permission denied for $what (errno $errno — fd downgrade face / node permissions)',
     osErrorCode: errno,
   ),
   _ => _unknown(errno, what),
@@ -806,11 +815,16 @@ UsbException mapClaimErrno(int errno, String what) => switch (errno) {
 /// (ENODATA = no driver was bound in the first place).
 UsbException? mapDetachErrno(int errno, String what) => switch (errno) {
   enodata => null,
-  einval ||
-  enoent => UsbNotFoundException('dusb：$what——接口号不存在', osErrorCode: errno),
-  enodev => UsbDisconnectedException('dusb：$what 时设备已断开', osErrorCode: errno),
+  einval || enoent => UsbNotFoundException(
+    'dusb: $what — interface number nonexistent',
+    osErrorCode: errno,
+  ),
+  enodev => UsbDisconnectedException(
+    'dusb: device disconnected during $what',
+    osErrorCode: errno,
+  ),
   eacces || eperm => UsbPermissionDeniedException(
-    'dusb：$what 权限不足（errno $errno）',
+    'dusb: permission denied for $what (errno $errno)',
     osErrorCode: errno,
   ),
   _ => _unknown(errno, what),
@@ -822,11 +836,16 @@ UsbException? mapDetachErrno(int errno, String what) => switch (errno) {
 /// state reached, claim-held = silent no-op until released).
 UsbException? mapAttachErrno(int errno, String what) => switch (errno) {
   ebusy => null,
-  enodev => UsbDisconnectedException('dusb：$what 时设备已断开', osErrorCode: errno),
-  einval ||
-  enoent => UsbNotFoundException('dusb：$what——接口号不存在', osErrorCode: errno),
+  enodev => UsbDisconnectedException(
+    'dusb: device disconnected during $what',
+    osErrorCode: errno,
+  ),
+  einval || enoent => UsbNotFoundException(
+    'dusb: $what — interface number nonexistent',
+    osErrorCode: errno,
+  ),
   eacces || eperm => UsbPermissionDeniedException(
-    'dusb：$what 权限不足（errno $errno）',
+    'dusb: permission denied for $what (errno $errno)',
     osErrorCode: errno,
   ),
   _ => _unknown(errno, what),
@@ -838,26 +857,26 @@ UsbException? mapAttachErrno(int errno, String what) => switch (errno) {
 /// interface); [mapClearHaltErrno] throws the parent types, unentangled.
 UsbException mapControlErrno(int errno, String what) => switch (errno) {
   epipe => UsbControlStallException(
-    'dusb：$what 被设备 STALL 拒绝（请求不支持或索引缺失）',
+    'dusb: $what rejected by the device with STALL (request unsupported, or missing index)',
     osErrorCode: errno,
   ),
   // Control-transfer timeout (device-level — no partial-data semantics).
   etimedout => UsbControlTimeoutException(
-    'dusb：$what 控制传输超时',
+    'dusb: $what control transfer timed out',
     osErrorCode: errno,
   ),
   // Link-error family (babble / CRC / no response — Fault rows; the
   // control face maps these to Fault like macOS Overrun/NotResponding).
   etime || eproto || eilseq || eoverflow || ecomm => UsbControlFaultException(
-    'dusb：$what 链路错误（errno $errno）',
+    'dusb: $what link error (errno $errno)',
     osErrorCode: errno,
   ),
   enodev || eshutdown => UsbDisconnectedException(
-    'dusb：$what 时设备已断开',
+    'dusb: device disconnected during $what',
     osErrorCode: errno,
   ),
   ecanceled => UsbTransferCancelledException(
-    'dusb：$what 被取消',
+    'dusb: $what cancelled',
     osErrorCode: errno,
   ),
   _ => _unknown(errno, what),
@@ -885,13 +904,12 @@ UsbException mapControlUrbCompletion(
   if (cancelFamily.contains(errno)) {
     return timedOut
         ? UsbControlTimeoutException(
-            'dusb：$what 控制传输超时（timeout 到期，用户态定时器取消落地'
-            '——async-semantics §5.1.6/§4.3.1）',
+            'dusb: $what control transfer timed out (timeout expired; '
+            'settled by the user-space timer\'s cancel)',
             osErrorCode: errno,
           )
         : UsbTransferCancelledException(
-            'dusb：$what 被取消（close/release 收尾——async-semantics '
-            '§8.1/§8.2）',
+            'dusb: $what cancelled (close/release teardown)',
             osErrorCode: errno,
           );
   }
@@ -923,20 +941,28 @@ Uint8List controlSetupBlock({
 /// (the kernel uses EINVAL for both — precise typing is possible).
 UsbException mapSetInterfaceErrno(int errno, String what) => switch (errno) {
   einval || enoent => UsbNotFoundException(
-    'dusb：$what——alt setting / 接口不存在',
+    'dusb: $what — alt setting / interface nonexistent',
     osErrorCode: errno,
   ),
-  enodev => UsbDisconnectedException('dusb：$what 时设备已断开', osErrorCode: errno),
-  ebusy => UsbBusyException('dusb：$what——接口占用中（-EBUSY）', osErrorCode: errno),
+  enodev => UsbDisconnectedException(
+    'dusb: device disconnected during $what',
+    osErrorCode: errno,
+  ),
+  ebusy => UsbBusyException(
+    'dusb: $what — interface busy (-EBUSY)',
+    osErrorCode: errno,
+  ),
   eacces || eperm => UsbPermissionDeniedException(
-    'dusb：$what 权限不足（errno $errno）',
+    'dusb: permission denied for $what (errno $errno)',
     osErrorCode: errno,
   ),
   _ => _unknown(errno, what),
 };
 
-UsbException _unknown(int errno, String what) =>
-    UsbUnknownException('dusb：$what 失败（errno $errno）', osErrorCode: errno);
+UsbException _unknown(int errno, String what) => UsbUnknownException(
+  'dusb: $what failed (errno $errno)',
+  osErrorCode: errno,
+);
 
 /// Descriptor blob `read(2)` face: the disconnect family → Disconnected
 /// (the kernel's `usbdev_read` returns -ENODEV for unplugged devices);
@@ -945,7 +971,10 @@ UsbException _unknown(int errno, String what) =>
 /// no cross-family mapping (EINTR is retried away in the loop).
 UsbException mapDescriptorBlobReadErrno(int errno, String what) =>
     errno == enodev || errno == eshutdown
-    ? UsbDisconnectedException('dusb：$what 时设备已断开', osErrorCode: errno)
+    ? UsbDisconnectedException(
+        'dusb: device disconnected during $what',
+        osErrorCode: errno,
+      )
     : _unknown(errno, what);
 
 // ---------------------------------------------------------------------------
@@ -1006,23 +1035,23 @@ BackendTransferError mapSubmitErrno(int errno) =>
 /// [mapControlErrno] link row (code value alone cannot attribute).
 UsbException mapClearHaltErrno(int errno, String what) => switch (errno) {
   enodev || eshutdown => UsbDisconnectedException(
-    'dusb：$what 时设备已断开',
+    'dusb: device disconnected during $what',
     osErrorCode: errno,
   ),
   einval || enoent => UsbNotFoundException(
-    'dusb：$what——端点不存在（地址不在当前配置接口面）',
+    'dusb: $what — endpoint nonexistent (address outside the current configuration\'s interface face)',
     osErrorCode: errno,
   ),
   epipe => UsbStallException(
-    'dusb：$what 被设备 STALL 拒绝（端点可能本就未 halt）',
+    'dusb: $what rejected by the device with STALL (the endpoint may never have been halted)',
     osErrorCode: errno,
   ),
   etime || eproto || eilseq || eoverflow || ecomm => UsbFaultException(
-    'dusb：$what 链路错误（errno $errno）',
+    'dusb: $what link error (errno $errno)',
     osErrorCode: errno,
   ),
   eacces || eperm => UsbPermissionDeniedException(
-    'dusb：$what 权限不足（errno $errno）',
+    'dusb: permission denied for $what (errno $errno)',
     osErrorCode: errno,
   ),
   _ => _unknown(errno, what),
@@ -1033,12 +1062,16 @@ UsbException mapClearHaltErrno(int errno, String what) => switch (errno) {
 /// claim mutual exclusion (it succeeds while holding one); the remaining
 /// EBUSY cases are the kernel-driver / authentication family.
 UsbException mapResetErrno(int errno, String what) => switch (errno) {
-  enodev ||
-  eshutdown ||
-  enxio => UsbDisconnectedException('dusb：$what 时设备已断开', osErrorCode: errno),
-  ebusy => UsbBusyException('dusb：$what 忙（内核驱动/认证态族持有）', osErrorCode: errno),
+  enodev || eshutdown || enxio => UsbDisconnectedException(
+    'dusb: device disconnected during $what',
+    osErrorCode: errno,
+  ),
+  ebusy => UsbBusyException(
+    'dusb: $what busy (held by a kernel driver / the authentication-state family)',
+    osErrorCode: errno,
+  ),
   eacces || eperm => UsbPermissionDeniedException(
-    'dusb：$what 权限不足（errno $errno）',
+    'dusb: permission denied for $what (errno $errno)',
     osErrorCode: errno,
   ),
   _ => _unknown(errno, what),
@@ -1051,17 +1084,20 @@ UsbException mapResetErrno(int errno, String what) => switch (errno) {
 /// usual.
 UsbException mapSetConfigErrno(int errno, String what) => switch (errno) {
   ebusy => UsbBusyException(
-    'dusb：$what——设备接口被其他句柄 / 进程 / 内核驱动 claim 中'
-    '（-EBUSY，设备级全局态）',
+    'dusb: $what — a device interface is claimed by another handle / '
+    'process / kernel driver (-EBUSY; device-global state)',
     osErrorCode: errno,
   ),
-  einval => UsbNotFoundException('dusb：$what——配置值不存在', osErrorCode: errno),
+  einval => UsbNotFoundException(
+    'dusb: $what — configuration value nonexistent',
+    osErrorCode: errno,
+  ),
   enodev || eshutdown => UsbDisconnectedException(
-    'dusb：$what 时设备已断开',
+    'dusb: device disconnected during $what',
     osErrorCode: errno,
   ),
   eacces || eperm => UsbPermissionDeniedException(
-    'dusb：$what 权限不足（errno $errno）',
+    'dusb: permission denied for $what (errno $errno)',
     osErrorCode: errno,
   ),
   _ => _unknown(errno, what),

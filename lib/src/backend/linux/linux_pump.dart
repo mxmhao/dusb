@@ -431,7 +431,9 @@ final class LinuxEventPump {
       onError: (Object e) {
         pump._markDead();
         if (!pump._ready.isCompleted) {
-          pump._ready.completeError(StateError('dusb：usbfs 泵孵化失败：$e'));
+          pump._ready.completeError(
+            StateError('dusb: usbfs pump spawn failed: $e'),
+          );
         }
         fromPump.close();
       },
@@ -481,7 +483,9 @@ final class LinuxEventPump {
         if (text.startsWith('dusb-pump-failed')) {
           _markDead();
           if (!_ready.isCompleted) {
-            _ready.completeError(StateError('dusb：usbfs 泵启动失败：$text'));
+            _ready.completeError(
+              StateError('dusb: usbfs pump startup failed: $text'),
+            );
           }
         }
     }

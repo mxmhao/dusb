@@ -3,7 +3,7 @@
   "provenance": {
     "kind": "synthetic",
     "boundary": "stray-tail",
-    "origin": "合法 vendor 单条（6B）后接孤字节 0x2D（残尾 < 2，bLength 无从读起）——坏尾分支一：nusb 无 warn 的静默停分支，产出首条不提示"
+    "origin": "A single valid vendor entry (6B) followed by a stray byte 0x2D (trailing remnant < 2, bLength cannot be read) — bad-tail variant: the silent-stop branch with no warning, matching nusb, yields the first entry without any notice"
   },
   "blob": "06 FF 01 02 03 04 2D",
   "expect": [

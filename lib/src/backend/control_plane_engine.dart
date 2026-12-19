@@ -134,8 +134,8 @@ final class ControlPlaneQueue<Call, Result> {
   Result _channelDeadFailure() {
     return _failure(
       _disposed
-          ? 'dusb：控制面 helper 已拆除（resetBackend 路径），请求不可发'
-          : 'dusb：控制面 helper 孵化失败，请求不可发（资源枯竭级灾难面）',
+          ? 'dusb: control-plane helper torn down (resetBackend path); the request cannot be sent'
+          : 'dusb: control-plane helper spawn failed; the request cannot be sent (resource-exhaustion disaster face)',
       notExecuted: true,
     );
   }
@@ -204,7 +204,10 @@ final class ControlPlaneQueue<Call, Result> {
     for (final completer in List.of(_pending.values)) {
       if (!completer.isCompleted) {
         completer.complete(
-          _failure('dusb：控制面 helper 孵化失败：$error', notExecuted: true),
+          _failure(
+            'dusb: control-plane helper spawn failed: $error',
+            notExecuted: true,
+          ),
         );
       }
     }
@@ -232,7 +235,10 @@ final class ControlPlaneQueue<Call, Result> {
     final completer = _pending.remove(seq);
     if (completer != null && !completer.isCompleted) {
       completer.complete(
-        _failure('dusb：控制面 helper 发送失败：$error', notExecuted: true),
+        _failure(
+          'dusb: control-plane helper send failed: $error',
+          notExecuted: true,
+        ),
       );
     }
     _manager
@@ -252,7 +258,7 @@ final class ControlPlaneQueue<Call, Result> {
       if (completer != null && !completer.isCompleted) {
         completer.complete(
           _failure(
-            'dusb：控制面 helper 已拆除（resetBackend），排队请求未发',
+            'dusb: control-plane helper torn down (resetBackend); queued requests never sent',
             notExecuted: true,
           ),
         );
@@ -265,7 +271,10 @@ final class ControlPlaneQueue<Call, Result> {
     for (final completer in List.of(_pending.values)) {
       if (!completer.isCompleted) {
         completer.complete(
-          _failure('dusb：控制面 helper 已拆除（resetBackend）', notExecuted: false),
+          _failure(
+            'dusb: control-plane helper torn down (resetBackend)',
+            notExecuted: false,
+          ),
         );
       }
     }

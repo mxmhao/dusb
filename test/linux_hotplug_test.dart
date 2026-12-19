@@ -41,8 +41,8 @@ Uint8List _packet(String action, String devpath, List<String> env) {
 }
 
 void main() {
-  group('parseKobjectUevent：组 1 文本报文 → 结构化 uevent', () {
-    test('标准 add 报文（USB 设备全键）', () {
+  group('parseKobjectUevent: group-1 text payload → structured uevent', () {
+    test('standard add message (USB device full keys)', () {
       final bytes =
           _packet('add', '/devices/pci0000:00/0000:00:14.0/usb3/3-2', [
             'SUBSYSTEM=usb',
@@ -56,12 +56,12 @@ void main() {
       final ue = parseKobjectUeventBytes(bytes);
       expect(ue, isNotNull);
       expect(ue!.action, 'add');
-      expect(ue.busnum, 3, reason: 'BUSNUM=003 三位零填充 → 3');
+      expect(ue.busnum, 3, reason: 'BUSNUM=003 three-digit zero padding → 3');
       expect(ue.devnum, 2);
       expect(ue.devpath, '/devices/pci0000:00/0000:00:14.0/usb3/3-2');
     });
 
-    test('标准 remove 报文', () {
+    test('standard remove message', () {
       final bytes =
           _packet('remove', '/devices/pci0000:00/0000:00:14.0/usb3/3-2', [
             'SUBSYSTEM=usb',
@@ -77,7 +77,7 @@ void main() {
       expect(ue.devnum, 2);
     });
 
-    test('usb_interface 事件丢弃（DEVTYPE 过滤——research §3.7）', () {
+    test('usb_interface events dropped (DEVTYPE filter — research)', () {
       final bytes = _packet('add', '/devices/pci0000:00/usb3/3-2/3-2:1.0', [
         'SUBSYSTEM=usb',
         'DEVTYPE=usb_interface',
@@ -88,33 +88,76 @@ void main() {
       expect(parseKobjectUeventBytes(bytes), isNull);
     });
 
-    test('非 usb 子系统丢弃（组 1 socket 混流：block / net / input …）', () {
-      expect(
-        parseKobjectUeventBytes(
-          _packet('add', '/devices/.../sda', [
-            'SUBSYSTEM=block',
-            'DEVTYPE=disk',
-            'DEVNAME=sda',
-          ]),
-        ),
-        isNull,
-      );
-      expect(
-        parseKobjectUeventBytes(
-          _packet('change', '/devices/.../net', [
-            'SUBSYSTEM=net',
-            'INTERFACE=eth0',
-          ]),
-        ),
-        isNull,
-      );
-    });
-
-    test('action 解析层过滤：change / bind / unbind 丢弃（hotplug §7）', () {
-      for (final action in ['change', 'bind', 'unbind', 'online', 'offline']) {
+    test(
+      'non-usb subsystems dropped (group-1 socket mixing: block / net / input …)',
+      () {
         expect(
           parseKobjectUeventBytes(
-            _packet(action, '/devices/pci0000:00/usb3/3-2', [
+            _packet('add', '/devices/.../sda', [
+              'SUBSYSTEM=block',
+              'DEVTYPE=disk',
+              'DEVNAME=sda',
+            ]),
+          ),
+          isNull,
+        );
+        expect(
+          parseKobjectUeventBytes(
+            _packet('change', '/devices/.../net', [
+              'SUBSYSTEM=net',
+              'INTERFACE=eth0',
+            ]),
+          ),
+          isNull,
+        );
+      },
+    );
+
+    test(
+      'action parse-layer filter: change / bind / unbind dropped (hotplug)',
+      () {
+        for (final action in [
+          'change',
+          'bind',
+          'unbind',
+          'online',
+          'offline',
+        ]) {
+          expect(
+            parseKobjectUeventBytes(
+              _packet(action, '/devices/pci0000:00/usb3/3-2', [
+                'SUBSYSTEM=usb',
+                'DEVTYPE=usb_device',
+                'BUSNUM=003',
+                'DEVNUM=002',
+              ]),
+            ),
+            isNull,
+            reason:
+                'ACTION=$action must be dropped (observed reset shape = '
+                'unbind+change, hotplug V3)',
+          );
+        }
+      },
+    );
+
+    test(
+      'missing USB identity keys (BUSNUM / DEVNUM / DEVPATH) → null (nusb parity)',
+      () {
+        // Malformed stream with SUBSYSTEM=usb but missing BUSNUM.
+        expect(
+          parseKobjectUeventBytes(
+            _packet('add', '/devices/pci0000:00/usb3/3-2', [
+              'SUBSYSTEM=usb',
+              'DEVTYPE=usb_device',
+            ]),
+          ),
+          isNull,
+          reason: 'add also requires BUSNUM/DEVNUM (nusb parse_packet parity)',
+        );
+        expect(
+          parseKobjectUeventBytes(
+            _packet('add', '', [
               'SUBSYSTEM=usb',
               'DEVTYPE=usb_device',
               'BUSNUM=003',
@@ -122,117 +165,116 @@ void main() {
             ]),
           ),
           isNull,
-          reason:
-              'ACTION=$action 必须丢弃（reset 面实测形态 = unbind+change，'
-              'hotplug §3.3 V3）',
+          reason: 'empty DEVPATH = no probe path',
         );
-      }
-    });
+      },
+    );
 
-    test('缺 USB 身份键（BUSNUM / DEVNUM / DEVPATH）→ null（nusb 同款）', () {
-      // Malformed stream with SUBSYSTEM=usb but missing BUSNUM.
-      expect(
-        parseKobjectUeventBytes(
-          _packet('add', '/devices/pci0000:00/usb3/3-2', [
-            'SUBSYSTEM=usb',
-            'DEVTYPE=usb_device',
-          ]),
-        ),
-        isNull,
-        reason: 'add 亦要求 BUSNUM/DEVNUM（nusb parse_packet 同款）',
-      );
-      expect(
-        parseKobjectUeventBytes(
-          _packet('add', '', [
-            'SUBSYSTEM=usb',
-            'DEVTYPE=usb_device',
-            'BUSNUM=003',
-            'DEVNUM=002',
-          ]),
-        ),
-        isNull,
-        reason: 'DEVPATH 空 = 无 probe 路径',
-      );
-    });
+    test(
+      'DEVTYPE key missing (malformed under SUBSYSTEM=usb) → null (strict filtering)',
+      () {
+        expect(
+          parseKobjectUeventBytes(
+            _packet('add', '/devices/pci0000:00/usb3/3-2', [
+              'SUBSYSTEM=usb',
+              'BUSNUM=003',
+              'DEVNUM=002',
+            ]),
+          ),
+          isNull,
+          reason:
+              'DEVTYPE=usb_device must be explicitly present (research: '
+              'filtering the device-level/interface-level mix by DEVTYPE is a '
+              'parse-layer duty)',
+        );
+      },
+    );
 
-    test('DEVTYPE 键缺失（SUBSYSTEM=usb 下的畸形）→ null（严格过滤）', () {
-      expect(
-        parseKobjectUeventBytes(
-          _packet('add', '/devices/pci0000:00/usb3/3-2', [
-            'SUBSYSTEM=usb',
-            'BUSNUM=003',
-            'DEVNUM=002',
-          ]),
-        ),
-        isNull,
-        reason:
-            'DEVTYPE=usb_device 必须显式在场（research §3.7：设备级/'
-            '接口级混流按 DEVTYPE 过滤是解析层义务）',
-      );
-    });
-
-    test('畸形报文：空 / 无 NUL 单段 / 非 uevent 文本', () {
-      expect(parseKobjectUeventBytes(Uint8List(0)), isNull);
-      expect(
-        parseKobjectUeventBytes(Uint8List.fromList('garbage'.codeUnits)),
-        isNull,
-      );
-    });
+    test(
+      'malformed messages: empty / single segment without NUL / non-uevent text',
+      () {
+        expect(parseKobjectUeventBytes(Uint8List(0)), isNull);
+        expect(
+          parseKobjectUeventBytes(Uint8List.fromList('garbage'.codeUnits)),
+          isNull,
+        );
+      },
+    );
   });
 
-  group('isKernelUeventSource：对端校验（拒用户态单播伪造）', () {
-    test('内核多播组 1（pid=0、groups=组 1 位）→ 接受', () {
-      expect(isKernelUeventSource(0, kobjectUeventGroupKernel), isTrue);
-    });
-
-    test('用户态来源 / 单播 → 拒绝', () {
-      expect(
-        isKernelUeventSource(12345, kobjectUeventGroupKernel),
-        isFalse,
-        reason: 'nl_pid ≠ 0 = 用户态进程端口',
+  group(
+    'isKernelUeventSource: peer validation (rejecting userspace unicast spoofs)',
+    () {
+      test(
+        'kernel multicast group 1 (pid=0, groups=group-1 bit) → accepted',
+        () {
+          expect(isKernelUeventSource(0, kobjectUeventGroupKernel), isTrue);
+        },
       );
-      expect(isKernelUeventSource(0, 0), isFalse, reason: 'groups=0 单播');
-      expect(
-        isKernelUeventSource(0, 3),
-        isFalse,
-        reason: '严格等组 1（nusb 组 2 校验同款判据——多组位不算内核 uevent 源）',
+
+      test('userspace source / unicast → rejected', () {
+        expect(
+          isKernelUeventSource(12345, kobjectUeventGroupKernel),
+          isFalse,
+          reason: 'nl_pid ≠ 0 = userspace process port',
+        );
+        expect(isKernelUeventSource(0, 0), isFalse, reason: 'groups=0 unicast');
+        expect(
+          isKernelUeventSource(0, 3),
+          isFalse,
+          reason:
+              'strict equality with group 1 (nusb group-2 check parity — multi-group bits do not make a kernel uevent source)',
+        );
+      });
+    },
+  );
+
+  group(
+    'ueventPortChain: DEVPATH tail entry-name → portChain (aligned with list)',
+    () {
+      test(
+        'directly on the root hub: "…/usb1/1-2" → [2] (isomorphic with the sysfs devpath attribute "2")',
+        () {
+          expect(ueventPortChain('/devices/pci0000:00/usb1/1-2'), [2]);
+        },
       );
-    });
-  });
 
-  group('ueventPortChain：DEVPATH 尾段条目名 → portChain（与 list 对齐）', () {
-    test('直挂 root hub："…/usb1/1-2" → [2]（sysfs devpath 属性 "2" 同构）', () {
-      expect(ueventPortChain('/devices/pci0000:00/usb1/1-2'), [2]);
-    });
-
-    test('经外置 hub："…/usb2/2-3.4" → [3, 4]（属性 "3.4" 同构）', () {
-      expect(ueventPortChain('/devices/pci0000:00/usb2/2-3.4'), [3, 4]);
-    });
-
-    test('深层级："…/usb1/1-2.3.4" → [2, 3, 4]', () {
-      expect(ueventPortChain('/devices/pci0000:00/usb1/1-2.3.4'), [2, 3, 4]);
-    });
-
-    test('root hub（usbN）与接口条目（N-P:C.I）→ null（§1.4 排除）', () {
-      expect(
-        ueventPortChain('/devices/pci0000:00/usb1/usb1'),
-        isNull,
-        reason: 'root hub 条目名无 - 且非数字开头',
+      test(
+        'through an external hub: "…/usb2/2-3.4" → [3, 4] (isomorphic with the attribute "3.4")',
+        () {
+          expect(ueventPortChain('/devices/pci0000:00/usb2/2-3.4'), [3, 4]);
+        },
       );
-      expect(
-        ueventPortChain('/devices/pci0000:00/usb3/3-2/3-2:1.0'),
-        isNull,
-        reason: '接口条目含 :',
+
+      test('deep hierarchy: "…/usb1/1-2.3.4" → [2, 3, 4]', () {
+        expect(ueventPortChain('/devices/pci0000:00/usb1/1-2.3.4'), [2, 3, 4]);
+      });
+
+      test(
+        'root hub (usbN) and interface entries (N-P:C.I) → null (excluded)',
+        () {
+          expect(
+            ueventPortChain('/devices/pci0000:00/usb1/usb1'),
+            isNull,
+            reason:
+                'root hub entry name has no - and does not start with a digit',
+          );
+          expect(
+            ueventPortChain('/devices/pci0000:00/usb3/3-2/3-2:1.0'),
+            isNull,
+            reason: 'interface entry contains :',
+          );
+        },
       );
-    });
 
-    test('空 / 尾段空 → null（防御）', () {
-      expect(ueventPortChain(''), isNull);
-      expect(ueventPortChain('/devices/pci0000:00/usb1/'), isNull);
-    });
-  });
+      test('empty / empty tail → null (defensive)', () {
+        expect(ueventPortChain(''), isNull);
+        expect(ueventPortChain('/devices/pci0000:00/usb1/'), isNull);
+      });
+    },
+  );
 
-  group('LinuxBackend.eventForUevent（uevent → 后端事件——假树注入）', () {
+  group('LinuxBackend.eventForUevent (uevent → backend event — fake-tree injection)', () {
     late Directory root;
     final backend = LinuxBackend();
 
@@ -277,7 +319,7 @@ void main() {
         KobjectUevent(action: action, busnum: 4, devnum: 2, devpath: devpath);
 
     test(
-      'add → BackendDeviceArrived（sysfs probe 完整视图）',
+      'add → BackendDeviceArrived (full sysfs probe view)',
       () {
         final e = backend.eventForUevent(
           uevent('add', '/devices/pci0000:00/usb4/4-3'),
@@ -290,24 +332,27 @@ void main() {
         expect(info.vendorId, 0x06cb);
       },
       skip: Platform.isWindows
-          ? 'DEVPATH 段 pci0000:00 含冒号——Windows 文件名非法字符，probe 端假树不可搭'
+          ? 'DEVPATH segment pci0000:00 contains a colon — illegal in Windows file names, the probe-side fake tree cannot be built'
           : null,
     );
 
-    test('remove → BackendDeviceLeft（BUSNUM/DEVNUM + DEVPATH 重建 id）', () {
-      // On the remove side the sysfs node is already gone — identity is
-      // rebuilt purely from uevent keys (the tree need not exist).
-      final e = backend.eventForUevent(
-        uevent('remove', '/devices/pci0000:00/usb4/4-3'),
-        sysfsRoot: root.path,
-      );
-      expect(e, isA<BackendDeviceLeft>());
-      expect((e as BackendDeviceLeft).id.nativeKey, 4 << 8 | 2);
-      expect(e.id.portChain, [3]);
-    });
+    test(
+      'remove → BackendDeviceLeft (id rebuilt from BUSNUM/DEVNUM + DEVPATH)',
+      () {
+        // On the remove side the sysfs node is already gone — identity is
+        // rebuilt purely from uevent keys (the tree need not exist).
+        final e = backend.eventForUevent(
+          uevent('remove', '/devices/pci0000:00/usb4/4-3'),
+          sysfsRoot: root.path,
+        );
+        expect(e, isA<BackendDeviceLeft>());
+        expect((e as BackendDeviceLeft).id.nativeKey, 4 << 8 | 2);
+        expect(e.id.portChain, [3]);
+      },
+    );
 
     test(
-      'watch ≡ list：同树 Arrived id 与 listDevicesAt 条目 id 全等',
+      'watch ≡ list: Arrived id and listDevicesAt entry id fully equal on the same tree',
       () {
         final arrived =
             backend.eventForUevent(
@@ -320,46 +365,55 @@ void main() {
         expect(
           arrived.info.id.nativeKey,
           listed.single.id.nativeKey,
-          reason: 'hotplug §1.2 watch ≡ list——同一 probe 单一事实源',
+          reason:
+              'watch ≡ list (hotplug) — the same probe, single source of truth',
         );
         expect(arrived.info.id.portChain, listed.single.id.portChain);
       },
       skip: Platform.isWindows
-          ? 'DEVPATH 段 pci0000:00 含冒号——Windows 文件名非法字符，probe 端假树不可搭'
+          ? 'DEVPATH segment pci0000:00 contains a colon — illegal in Windows file names, the probe-side fake tree cannot be built'
           : null,
     );
 
-    test('root hub 与接口 devpath → null（条目名层排除，§1.4）', () {
-      expect(
-        backend.eventForUevent(
-          uevent('add', '/devices/pci0000:00/usb4/usb4'),
-          sysfsRoot: root.path,
-        ),
-        isNull,
-        reason: 'root hub（usbN）不投事件',
-      );
-      expect(
-        backend.eventForUevent(
-          uevent('remove', '/devices/pci0000:00/usb4/4-3/4-3:1.0'),
-          sysfsRoot: root.path,
-        ),
-        isNull,
-        reason: '接口条目（N-P:C.I）——DEVTYPE 过滤后残余的条目名防御',
-      );
-    });
+    test(
+      'root hub and interface devpath → null (entry-name level exclusion)',
+      () {
+        expect(
+          backend.eventForUevent(
+            uevent('add', '/devices/pci0000:00/usb4/usb4'),
+            sysfsRoot: root.path,
+          ),
+          isNull,
+          reason: 'root hub (usbN) emits no event',
+        );
+        expect(
+          backend.eventForUevent(
+            uevent('remove', '/devices/pci0000:00/usb4/4-3/4-3:1.0'),
+            sysfsRoot: root.path,
+          ),
+          isNull,
+          reason:
+              'interface entry (N-P:C.I) — the entry-name defense residual after DEVTYPE filtering',
+        );
+      },
+    );
 
-    test('add 瞬态失败（sysfs 节点未现——枚举竞态）→ null 丢弃', () {
-      expect(
-        backend.eventForUevent(
-          uevent(
-            'add',
-            '/devices/pci0000:00/usb4/4-9',
-          ), // not present in the tree
-          sysfsRoot: root.path,
-        ),
-        isNull,
-        reason: 'probe 失败丢弃、无重扫兜底（§8.1 宁多勿少的对价面）',
-      );
-    });
+    test(
+      'add transient failure (sysfs node not yet visible — enumeration race) → null, dropped',
+      () {
+        expect(
+          backend.eventForUevent(
+            uevent(
+              'add',
+              '/devices/pci0000:00/usb4/4-9',
+            ), // not present in the tree
+            sysfsRoot: root.path,
+          ),
+          isNull,
+          reason:
+              'probe failure dropped, no rescan fallback (an accepted tradeoff)',
+        );
+      },
+    );
   });
 }

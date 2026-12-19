@@ -390,19 +390,23 @@ UsbException mapOpenCreateFailure(int kr) {
     case kIOReturnNotPermitted:
     case kIOReturnUnsupported:
       return UsbPermissionDeniedException(
-        'dusb：macOS 安全模型拒绝访问该设备'
-        '（IOReturn 0x${(kr & 0xffffffff).toRadixString(16)}）——'
-        '设备被内核驱动独占（如存储 / HID 类驱动持有）；普通用户态进程'
-        '无 user client 权限（需免驱设备或 com.apple.vm.device-access '
-        'entitlement）',
+        'dusb: the macOS security model denies access to this device '
+        '(IOReturn 0x${(kr & 0xffffffff).toRadixString(16)}) — the device '
+        'is exclusively held by a kernel driver (storage / HID class '
+        'drivers and the like); an ordinary user-space process has no user '
+        'client privilege (driverless device, or the '
+        'com.apple.vm.device-access entitlement, required)',
         osErrorCode: kr,
       );
     case kIOReturnNoDevice:
-      return UsbDisconnectedException('dusb：打开时设备已断开', osErrorCode: kr);
+      return UsbDisconnectedException(
+        'dusb: device disconnected at open time',
+        osErrorCode: kr,
+      );
     default:
       return UsbUnknownException(
-        'dusb：IOCreatePlugInInterfaceForService 失败'
-        '（IOReturn 0x${kr.toRadixString(16)}）',
+        'dusb: IOCreatePlugInInterfaceForService failed '
+        '(IOReturn 0x${kr.toRadixString(16)})',
         osErrorCode: kr,
       );
   }
@@ -411,7 +415,7 @@ UsbException mapOpenCreateFailure(int kr) {
 /// Maps `USBDeviceOpen` failure: NoDevice = genuine disconnect (other
 /// codes take the lazy-exclusive degradation, not surfaced here).
 UsbException mapDeviceOpenFailure(int kr) => UsbDisconnectedException(
-  'dusb：打开时设备已断开（kIOReturnNoDevice）',
+  'dusb: device disconnected at open time (kIOReturnNoDevice)',
   osErrorCode: kr,
 );
 
@@ -419,20 +423,23 @@ UsbException mapDeviceOpenFailure(int kr) => UsbDisconnectedException(
 /// source there is no run loop carrier for control-transfer completions
 /// and they would hang silently forever).
 UsbException mapDeviceSourceCreateFailure(int kr) => UsbUnknownException(
-  'dusb：设备异步事件源创建失败'
-  '（IOReturn 0x${kr.toRadixString(16)}）——控制传输完成通道'
-  '不可用，open 失败（0106）',
+  'dusb: device async event source creation failed '
+  '(IOReturn 0x${kr.toRadixString(16)}) — the control-transfer completion '
+  'channel is unavailable; open failed',
   osErrorCode: kr,
 );
 
 /// Claim-chain interface service missing (an unconfigured device exposes
 /// no interface plane — also maps to NotFound).
-UsbException claimInterfaceNotFound(int interfaceNumber) =>
-    UsbNotFoundException('dusb：设备上无接口 $interfaceNumber（未配置或接口号不存在）');
+UsbException claimInterfaceNotFound(
+  int interfaceNumber,
+) => UsbNotFoundException(
+  'dusb: no interface $interfaceNumber on the device (unconfigured, or the interface number is nonexistent)',
+);
 
 /// Maps interface user client creation failure.
 UsbException mapInterfaceCreateFailure(int kr) => UsbUnknownException(
-  'dusb：接口 user client 创建失败（IOReturn 0x${kr.toRadixString(16)}）',
+  'dusb: interface user client creation failed (IOReturn 0x${kr.toRadixString(16)})',
   osErrorCode: kr,
 );
 
@@ -440,9 +447,9 @@ UsbException mapInterfaceCreateFailure(int kr) => UsbUnknownException(
 /// rationale as the device-level variant).
 UsbException mapInterfaceSourceCreateFailure(int kr, int interfaceNumber) =>
     UsbUnknownException(
-      'dusb：接口 $interfaceNumber 异步事件源创建失败'
-      '（IOReturn 0x${kr.toRadixString(16)}）——完成通道不可用，'
-      'claim 失败（0105-N1）',
+      'dusb: interface $interfaceNumber async event source creation failed '
+      '(IOReturn 0x${kr.toRadixString(16)}) — the completion channel is '
+      'unavailable; claim failed',
       osErrorCode: kr,
     );
 
@@ -452,19 +459,19 @@ UsbException mapClaimOpenFailure(int kr, int interfaceNumber) {
   switch (kr) {
     case kIOReturnExclusiveAccess:
       return UsbBusyException(
-        'dusb：接口 $interfaceNumber 已被占用（他进程 / 内核驱动持有——'
-        'kIOReturnExclusiveAccess）',
+        'dusb: interface $interfaceNumber is already taken (held by another '
+        'process / a kernel driver — kIOReturnExclusiveAccess)',
         osErrorCode: kr,
       );
     case kIOReturnNoDevice:
       return UsbDisconnectedException(
-        'dusb：claim 接口 $interfaceNumber 时设备已断开',
+        'dusb: device disconnected while claiming interface $interfaceNumber',
         osErrorCode: kr,
       );
     default:
       return UsbUnknownException(
-        'dusb：USBInterfaceOpen($interfaceNumber) 失败'
-        '（IOReturn 0x${kr.toRadixString(16)}）',
+        'dusb: USBInterfaceOpen($interfaceNumber) failed '
+        '(IOReturn 0x${kr.toRadixString(16)})',
         osErrorCode: kr,
       );
   }
@@ -477,16 +484,19 @@ UsbException mapExclusiveReopenFailure(int kr, String what) {
   switch (kr) {
     case kIOReturnExclusiveAccess:
       return UsbBusyException(
-        'dusb：$what 需独占打开——设备被其他进程 / 内核驱动持有'
-        '（kIOReturnExclusiveAccess，async-semantics §6.6/§6.8，0073-C1）',
+        'dusb: $what requires an exclusive open — the device is held by '
+        'another process / a kernel driver (kIOReturnExclusiveAccess)',
         osErrorCode: kr,
       );
     case kIOReturnNoDevice:
     case kIOReturnNotOpen:
-      return UsbDisconnectedException('$what 前独占重开时设备已断开', osErrorCode: kr);
+      return UsbDisconnectedException(
+        'device disconnected during the exclusive reopen before $what',
+        osErrorCode: kr,
+      );
     default:
       return UsbUnknownException(
-        'dusb：$what 前独占重开失败（IOReturn 0x${kr.toRadixString(16)}）',
+        'dusb: exclusive reopen before $what failed (IOReturn 0x${kr.toRadixString(16)})',
         osErrorCode: kr,
       );
   }
@@ -498,25 +508,26 @@ UsbException mapSetConfigurationFailure(int kr, int configurationValue) {
     case kIOReturnNoDevice:
     case kIOReturnNotOpen:
       return UsbDisconnectedException(
-        'dusb：setConfiguration($configurationValue) 时设备已断开',
+        'dusb: device disconnected during setConfiguration($configurationValue)',
         osErrorCode: kr,
       );
     case kIOReturnNotFound:
       // Configuration value does not exist.
       return UsbNotFoundException(
-        'dusb：设备无配置 $configurationValue',
+        'dusb: the device has no configuration $configurationValue',
         osErrorCode: kr,
       );
     case kIOReturnExclusiveAccess:
       return UsbBusyException(
-        'dusb：setConfiguration 前置违反——设备被他人独占打开或接口被'
-        '占用（kIOReturnExclusiveAccess，async-semantics §6.8）',
+        'dusb: setConfiguration precondition violated — the device is '
+        'exclusively opened by someone else, or an interface is claimed '
+        '(kIOReturnExclusiveAccess)',
         osErrorCode: kr,
       );
     default:
       return UsbUnknownException(
-        'dusb：SetConfiguration($configurationValue) 失败'
-        '（IOReturn 0x${kr.toRadixString(16)}）',
+        'dusb: SetConfiguration($configurationValue) failed '
+        '(IOReturn 0x${kr.toRadixString(16)})',
         osErrorCode: kr,
       );
   }
@@ -527,10 +538,13 @@ UsbException mapResetFailure(int kr) {
   switch (kr) {
     case kIOReturnNoDevice:
     case kIOReturnNotOpen:
-      return UsbDisconnectedException('dusb：reset 时设备已断开', osErrorCode: kr);
+      return UsbDisconnectedException(
+        'dusb: device disconnected during reset',
+        osErrorCode: kr,
+      );
     default:
       return UsbUnknownException(
-        'dusb：USBDeviceReEnumerate 失败（IOReturn 0x${kr.toRadixString(16)}）',
+        'dusb: USBDeviceReEnumerate failed (IOReturn 0x${kr.toRadixString(16)})',
         osErrorCode: kr,
       );
   }
@@ -542,13 +556,13 @@ UsbException mapQueryAltFailure(int kr, int interfaceNumber) {
     case kIOReturnNoDevice:
     case kIOReturnNotOpen:
       return UsbDisconnectedException(
-        'dusb：查询接口 $interfaceNumber alt setting 时设备已断开',
+        'dusb: device disconnected while querying interface $interfaceNumber alt setting',
         osErrorCode: kr,
       );
     default:
       return UsbUnknownException(
-        'dusb：GetAlternateSetting($interfaceNumber) 失败'
-        '（IOReturn 0x${kr.toRadixString(16)}）',
+        'dusb: GetAlternateSetting($interfaceNumber) failed '
+        '(IOReturn 0x${kr.toRadixString(16)})',
         osErrorCode: kr,
       );
   }
@@ -564,14 +578,14 @@ UsbException mapSetAltFailure(
     case kIOReturnNoDevice:
     case kIOReturnNotOpen:
       return UsbDisconnectedException(
-        'dusb：接口 $interfaceNumber 切换 alt setting $alternateSetting 时'
-        '设备已断开',
+        'dusb: device disconnected while switching interface $interfaceNumber '
+        'to alt setting $alternateSetting',
         osErrorCode: kr,
       );
     default:
       return UsbUnknownException(
-        'dusb：SetAlternateInterface($interfaceNumber, $alternateSetting) '
-        '失败（IOReturn 0x${kr.toRadixString(16)}）',
+        'dusb: SetAlternateInterface($interfaceNumber, $alternateSetting) '
+        'failed (IOReturn 0x${kr.toRadixString(16)})',
         osErrorCode: kr,
       );
   }
@@ -583,14 +597,14 @@ UsbException mapClearHaltFailure(int kr, int endpointAddress) {
     case kIOReturnNoDevice:
     case kIOReturnNotOpen:
       return UsbDisconnectedException(
-        'dusb：清除端点 0x${endpointAddress.toRadixString(16)} STALL 时'
-        '设备已断开',
+        'dusb: device disconnected while clearing the STALL of endpoint '
+        '0x${endpointAddress.toRadixString(16)}',
         osErrorCode: kr,
       );
     default:
       return UsbUnknownException(
-        'dusb：ClearPipeStallBothEnds(0x${endpointAddress.toRadixString(16)})'
-        ' 失败（IOReturn 0x${kr.toRadixString(16)}）',
+        'dusb: ClearPipeStallBothEnds(0x${endpointAddress.toRadixString(16)})'
+        ' failed (IOReturn 0x${kr.toRadixString(16)})',
         osErrorCode: kr,
       );
   }
@@ -682,7 +696,11 @@ MacOsControlResult executeControlCall(MacOsControlCall call) {
     // FFI argument-level catastrophe (not constructible on real hardware):
     // collapse to Unknown instead of sending an arbitrary exception object
     // across isolates.
-    return ControlFailed(error: UsbUnknownException('dusb：控制面 helper 执行失败：$e'));
+    return ControlFailed(
+      error: UsbUnknownException(
+        'dusb: control-plane helper execution failed: $e',
+      ),
+    );
   }
 }
 
@@ -1186,7 +1204,7 @@ final class MacOsControlHelper
         // Spawn itself failed (process-resource exhaustion): ready
         // completes with an error — the host terminates queued requests
         // with a failure (no hang; no automatic respawn channel).
-        helper._fail(StateError('dusb：控制面 helper 孵化失败：$e'));
+        helper._fail(StateError('dusb: control-plane helper spawn failed: $e'));
       },
     );
     return helper;

@@ -106,10 +106,16 @@ final class BufferPool {
   /// reuse in a loop).
   PooledBuffer allocate(int length) {
     if (_closed) {
-      throw StateError('dusb：句柄已 close，池已回收，不得再分配');
+      throw StateError(
+        'dusb: handle is closed, the pool is reclaimed; no further allocation',
+      );
     }
     if (length < 1) {
-      throw RangeError.value(length, 'length', '缓冲容量须为正（零容量缓冲两方向提交均被拒，无可用面）');
+      throw RangeError.value(
+        length,
+        'length',
+        'buffer capacity must be positive (a zero-capacity buffer is rejected on both submit directions; no usable face)',
+      );
     }
     final slot = _takeSlot(length);
     final buffer = PooledBuffer._(this, slot, length);
@@ -136,7 +142,10 @@ final class BufferPool {
   /// for a performance feature. Fallback slots enter the pool like any
   /// other (later reuse / reclaim disposal).
   InternalStagingSlot borrowStaging(int length) {
-    assert(length >= 1, '内部借槽长度恒正（ZLP 走 calloc 哑缓冲）');
+    assert(
+      length >= 1,
+      'internal staging length is always positive (ZLP takes the calloc dummy buffer)',
+    );
     if (_closed) {
       // Unreachable-defense: submission entries all carry a freeze guard
       // (close freezes on initiation) and close finalizes in-flight
@@ -144,7 +153,9 @@ final class BufferPool {
       // orchestration bug, so blow up. Deliberately asymmetric with
       // returnToPool's silent no-op: throwing on the teardown path is more
       // dangerous than swallowing the accident.
-      throw StateError('dusb：句柄已 close，池已回收，不得再分配');
+      throw StateError(
+        'dusb: handle is closed, the pool is reclaimed; no further allocation',
+      );
     }
     late final PoolSlot slot;
     try {
@@ -237,7 +248,9 @@ final class PooledBuffer extends UsbBuffer {
     _guardUsable(
       member: 'bytes',
       readyOnly: true,
-      cause: _state == _BufState.inFlight ? '传输在飞中' : '已 release',
+      cause: _state == _BufState.inFlight
+          ? 'a transfer is in flight'
+          : 'released',
     );
     return _view;
   }
@@ -259,12 +272,14 @@ final class PooledBuffer extends UsbBuffer {
     _guardUsable(
       member: 'resetLength',
       readyOnly: true,
-      cause: _state == _BufState.inFlight ? '传输在飞中' : '已 release',
+      cause: _state == _BufState.inFlight
+          ? 'a transfer is in flight'
+          : 'released',
     );
     if (length < 0 || length > _capacity) {
       throw StateError(
-        'dusb：resetLength($length) 越界（capacity = $_capacity）——'
-        'IN 截短后恢复满容量用（buffers §3.3.4）',
+        'dusb: resetLength($length) out of bounds (capacity = '
+        '$_capacity) — for restoring full capacity after an IN truncation',
       );
     }
     _view = _slot.pointer.asTypedList(length);
@@ -276,8 +291,8 @@ final class PooledBuffer extends UsbBuffer {
       member: 'release',
       readyOnly: true,
       cause: _state == _BufState.inFlight
-          ? '传输在飞中——流式循环的清理须发生在 await 之后（buffers §2.3）'
-          : '已 release',
+          ? 'a transfer is in flight — streaming-loop cleanup must happen after the await'
+          : 'released',
     );
     _state = _BufState.dead;
     _pool._returnSlot(this);
@@ -295,13 +310,15 @@ final class PooledBuffer extends UsbBuffer {
     String? cause,
   }) {
     if (_pool.closed) {
-      throw StateError('dusb：句柄已 close，缓冲随池回收，不得再使用');
+      throw StateError(
+        'dusb: handle is closed, buffers were reclaimed with the pool; no further use',
+      );
     }
     if (_state == _BufState.dead) {
-      throw StateError('dusb：缓冲已 release，不得再使用（buffers §2.4）');
+      throw StateError('dusb: buffer is released and no longer usable');
     }
     if (readyOnly && _state == _BufState.inFlight) {
-      throw StateError('dusb：$member 不可用——$cause（buffers §2.3）');
+      throw StateError('dusb: $member unavailable — $cause');
     }
   }
 
@@ -320,7 +337,10 @@ final class PooledBuffer extends UsbBuffer {
   /// misuse checks already passed — this method does not check; checking
   /// belongs to the submission path).
   void markInFlight() {
-    assert(_state == _BufState.ready, 'submit 前置误用判据未通过');
+    assert(
+      _state == _BufState.ready,
+      'submit precondition misuse criterion failed',
+    );
     _state = _BufState.inFlight;
   }
 

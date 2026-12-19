@@ -26,50 +26,58 @@ import 'helpers/smoke_log.dart';
 
 void main() {
   if (!Platform.isLinux) {
-    test('Linux 真后端冒烟（非 Linux 平台跳过）', () {}, skip: '仅 Linux');
+    test(
+      'Linux real-backend smoke (skipped on non-Linux platforms)',
+      () {},
+      skip: 'Linux only',
+    );
     return;
   }
 
   tearDown(resetBackend);
 
-  test('真后端 listDevices()：不崩溃、快照视图 sane（sysfs 无权限门槛）', () async {
-    // Direct bus observation: root hub entries (usbN = host controller) are
-    // structurally excluded from enumeration but observable at the raw sysfs
-    // layer — first-hand evidence of whether the runner has a real USB bus
-    // (printed for CI log grepping). Entry-name splitting goes through
-    // fsEntryName, which handles both '.' and ':' separators.
-    final busDir = Directory('/sys/bus/usb/devices');
-    final busDirPresent = busDir.existsSync();
-    final entries = busDirPresent
-        ? busDir.listSync().map((e) => fsEntryName(e.path)).toList()
-        : const <String>[];
-    final rootHubCount = entries
-        .where((n) => n.startsWith('usb'))
-        .length; // usbN = host controller.
-    print(
-      'dusb-smoke[linux]: /sys/bus/usb/devices '
-      '${busDirPresent ? '条目 ${entries.length}（root hub 控制器 $rootHubCount）' : '不存在——无 USB 总线形态'}',
-    );
-    final devices = await listDevices();
-    // Enumeration result via helpers/smoke_log.dart; an empty list with no
-    // peripherals is exactly the floor shape.
-    printSmokeDevices('linux', devices);
-    for (final d in devices) {
-      // Sane-view floor: identity fields within protocol ranges, address in
-      // 1-127, non-empty port chain.
-      expect(d.vendorId, inInclusiveRange(1, 0xffff));
-      expect(d.productId, inInclusiveRange(0, 0xffff));
-      expect(d.deviceAddress, inInclusiveRange(1, 127));
-      expect(d.id.portChain, isNotEmpty);
-      // Root hubs (1d6b) are structurally excluded; this catches any leak.
-      if (d.vendorId == 0x1d6b) {
-        fail('root hub 泄入枚举视图：$d');
+  test(
+    'real-backend listDevices(): no crash, sane snapshot view (no sysfs permission gate)',
+    () async {
+      // Direct bus observation: root hub entries (usbN = host controller) are
+      // structurally excluded from enumeration but observable at the raw sysfs
+      // layer — first-hand evidence of whether the runner has a real USB bus
+      // (printed for CI log grepping). Entry-name splitting goes through
+      // fsEntryName, which handles both '.' and ':' separators.
+      final busDir = Directory('/sys/bus/usb/devices');
+      final busDirPresent = busDir.existsSync();
+      final entries = busDirPresent
+          ? busDir.listSync().map((e) => fsEntryName(e.path)).toList()
+          : const <String>[];
+      final rootHubCount = entries
+          .where((n) => n.startsWith('usb'))
+          .length; // usbN = host controller.
+      print(
+        'dusb-smoke[linux]: /sys/bus/usb/devices '
+        '${busDirPresent ? 'entries ${entries.length} (root hub controllers $rootHubCount)' : 'absent — no USB bus shape'}',
+      );
+      final devices = await listDevices();
+      // Enumeration result via helpers/smoke_log.dart; an empty list with no
+      // peripherals is exactly the floor shape.
+      printSmokeDevices('linux', devices);
+      for (final d in devices) {
+        // Sane-view floor: identity fields within protocol ranges, address in
+        // 1-127, non-empty port chain.
+        expect(d.vendorId, inInclusiveRange(1, 0xffff));
+        expect(d.productId, inInclusiveRange(0, 0xffff));
+        expect(d.deviceAddress, inInclusiveRange(1, 127));
+        expect(d.id.portChain, isNotEmpty);
+        // Root hubs (1d6b) are structurally excluded; this catches any leak.
+        if (d.vendorId == 0x1d6b) {
+          fail('root hub leaked into the enumeration view: $d');
+        }
       }
-    }
-  }, timeout: const Timeout(Duration(seconds: 30)));
+    },
+    timeout: const Timeout(Duration(seconds: 30)),
+  );
 
   test(
-    '未打开设备 query*String（getDescriptorFor 临时 open）：值/null 或权限拒绝（L1 两态）',
+    'query*String on an unopened device (getDescriptorFor temporary open): value/null or permission denied (L1 two states)',
     () async {
       final devices = await listDevices();
       if (devices.isEmpty) {
@@ -89,55 +97,67 @@ void main() {
     timeout: const Timeout(Duration(seconds: 30)),
   );
 
-  test('open + claim 异常族 well-formed（在场常态：权限拒或被内核驱动占）', () async {
-    final devices = await listDevices();
-    if (devices.isEmpty) return;
-    final d = devices.first;
-    UsbDeviceHandle handle;
-    try {
-      // The open chain reads the device plus all configuration descriptors
-      // over ep0 (the handle layer assembles deviceDescriptor /
-      // configurations); without a udev rule it fails here.
-      handle = await d.open();
-    } on UsbPermissionDeniedException {
-      return; // open itself denied — in-contract outcome; the claim surface is left to hardware runs.
-    }
-    try {
-      // A successful open implies sane descriptors (real ep0 round trip).
-      expect(handle.deviceDescriptor.vendorId, d.vendorId);
-      expect(handle.deviceDescriptor.productId, d.productId);
-      expect(handle.deviceDescriptor.numConfigurations, greaterThan(0));
-      // claim has three common live outcomes: Busy (interface held by a
-      // kernel driver), NotFound (interface number does not exist), or plain
-      // success — close alone cleans up, because usbfs close(fd) makes the
-      // kernel release claimed interfaces automatically.
+  test(
+    'open + claim exception family well-formed (the live norm: permission denied or held by a kernel driver)',
+    () async {
+      final devices = await listDevices();
+      if (devices.isEmpty) return;
+      final d = devices.first;
+      UsbDeviceHandle handle;
       try {
-        await handle.claimInterface(0);
-      } on UsbBusyException {
-        // Common in a live environment (e.g. HID/CDC interfaces held by kernel drivers).
-      } on UsbNotFoundException {
-        // Interface 0 does not exist (odd descriptor shape).
+        // The open chain reads the device plus all configuration descriptors
+        // over ep0 (the handle layer assembles deviceDescriptor /
+        // configurations); without a udev rule it fails here.
+        handle = await d.open();
+      } on UsbPermissionDeniedException {
+        return; // open itself denied — in-contract outcome; the claim surface is left to hardware runs.
       }
-    } finally {
-      await handle.close();
-    }
-  }, timeout: const Timeout(Duration(seconds: 30)));
+      try {
+        // A successful open implies sane descriptors (real ep0 round trip).
+        expect(handle.deviceDescriptor.vendorId, d.vendorId);
+        expect(handle.deviceDescriptor.productId, d.productId);
+        expect(handle.deviceDescriptor.numConfigurations, greaterThan(0));
+        // claim has three common live outcomes: Busy (interface held by a
+        // kernel driver), NotFound (interface number does not exist), or plain
+        // success — close alone cleans up, because usbfs close(fd) makes the
+        // kernel release claimed interfaces automatically.
+        try {
+          await handle.claimInterface(0);
+        } on UsbBusyException {
+          // Common in a live environment (e.g. HID/CDC interfaces held by kernel drivers).
+        } on UsbNotFoundException {
+          // Interface 0 does not exist (odd descriptor shape).
+        }
+      } finally {
+        await handle.close();
+      }
+    },
+    timeout: const Timeout(Duration(seconds: 30)),
+  );
 
-  test('watchDevices()：netlink 组 1 注册即成功——流不出错、取消干净（23 号票）', () async {
-    // Smoke floor: the registration chain itself (netlink socket + bind +
-    // pump spawn + watchNetlink) runs for real; with includeExisting=false,
-    // no events is the quiet norm (event-stream truths — strict alternation
-    // / ENOBUFS — belong to hardware runs).
-    final events = <UsbHotplugEvent>[];
-    final errors = <Object>[];
-    final sub = watchDevices().listen(events.add, onError: errors.add);
-    // Window for the registration chain to settle (core baseline legs +
-    // backend command entering the pump).
-    await Future<void>.delayed(const Duration(milliseconds: 200));
-    await sub.cancel();
-    expect(errors, isEmpty, reason: '注册链失败会以流错误出场（hotplug §2.3）');
-    // No plug/unplug → no events (no stale-device false positives —
-    // includeExisting=false baseline semantics).
-    expect(events, isEmpty);
-  }, timeout: const Timeout(Duration(seconds: 30)));
+  test(
+    'watchDevices(): netlink group-1 registration succeeds — no stream error, clean cancel',
+    () async {
+      // Smoke floor: the registration chain itself (netlink socket + bind +
+      // pump spawn + watchNetlink) runs for real; with includeExisting=false,
+      // no events is the quiet norm (event-stream truths — strict alternation
+      // / ENOBUFS — belong to hardware runs).
+      final events = <UsbHotplugEvent>[];
+      final errors = <Object>[];
+      final sub = watchDevices().listen(events.add, onError: errors.add);
+      // Window for the registration chain to settle (core baseline legs +
+      // backend command entering the pump).
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      await sub.cancel();
+      expect(
+        errors,
+        isEmpty,
+        reason: 'a registration-chain failure surfaces as a stream error',
+      );
+      // No plug/unplug → no events (no stale-device false positives —
+      // includeExisting=false baseline semantics).
+      expect(events, isEmpty);
+    },
+    timeout: const Timeout(Duration(seconds: 30)),
+  );
 }

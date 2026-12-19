@@ -3,7 +3,7 @@
   "provenance": {
     "kind": "synthetic",
     "boundary": "truncated",
-    "origin": "设备描述符半途截断：bLength=18 但字节流仅 10——真机抓不到的畸形输入（testing §4.1 合成向量）",
+    "origin": "Device descriptor truncated mid-way: bLength=18 but only 10 bytes present — malformed input unobtainable from real devices (synthetic vector)",
     "vid": "1234",
     "pid": "0001",
     "platform": "synthetic"

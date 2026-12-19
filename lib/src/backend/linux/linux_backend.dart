@@ -371,7 +371,9 @@ class LinuxBackend implements UsbBackend {
         // The seam contract says call never throws (ControlFailed
         // carrier); this defends against an unexpected Future error.
       }
-      throw UsbUnknownException('dusb：open 失败——设备描述符畸形（$e）');
+      throw UsbUnknownException(
+        'dusb: open failed — malformed device descriptor ($e)',
+      );
     }
     return LinuxDeviceHandle.create(
       this,
@@ -415,7 +417,9 @@ class LinuxBackend implements UsbBackend {
     try {
       parseDeviceDescriptor(deviceDescriptorFromBlob(blob));
     } on FormatException catch (e) {
-      throw UsbUnknownException('dusb：fd 采用失败——设备描述符畸形（$e）');
+      throw UsbUnknownException(
+        'dusb: fd adoption failed — malformed device descriptor ($e)',
+      );
     }
     final id = BackendDeviceId(portChain: const [], nativeKey: -fd);
     return (
@@ -441,7 +445,9 @@ class LinuxBackend implements UsbBackend {
     if (_pumpFailed) {
       // Pump dead — event source unreachable, registration unavailable
       // (the core layer turns the throw into a stream error).
-      throw StateError('dusb：usbfs 事件泵已死，hotplug 注册不可用');
+      throw StateError(
+        'dusb: usbfs event pump is dead; hotplug registration unavailable',
+      );
     }
     // socket + bind complete synchronously (group-1 multicast needs no
     // privilege) — failures throw synchronously (a contracted channel).
@@ -548,8 +554,8 @@ class LinuxBackend implements UsbBackend {
         finalizeControl(
           (_) => true,
           UsbUnknownException(
-            'dusb：usbfs 事件泵已死，在飞控制传输以未知错误批量终结'
-            '（Linux 后端灾难防御）',
+            'dusb: usbfs event pump is dead; in-flight control transfers '
+            'batch-finalize as Unknown (Linux backend disaster defense)',
           ),
         );
       },
@@ -742,8 +748,8 @@ class LinuxBackend implements UsbBackend {
       // Pump dead = no reaper for control transfers (disaster defense as
       // bulk's other; the control lane is a throw domain — reject here).
       throw UsbUnknownException(
-        'dusb：$what 时 usbfs 事件泵已死（Linux 后端灾难防御，控制传输'
-        '无收割方）',
+        'dusb: usbfs event pump is dead during $what (Linux backend '
+        'disaster defense; control transfers have no reaper)',
       );
     }
     final fd = handle.fd;
@@ -1028,7 +1034,9 @@ class LinuxBackend implements UsbBackend {
     // Control twin: device-level Unknown, async; abandoned cleared below.
     finalizeControl(
       (_) => true,
-      UsbUnknownException('dusb：后端拆除，在飞控制传输以未知错误批量终结（resetBackend 路径）'),
+      UsbUnknownException(
+        'dusb: backend teardown; in-flight control transfers batch-finalize as Unknown (resetBackend path)',
+      ),
     );
     // Teardown order: unregister all fds first, then stop the pump.
     for (final fd in List.of(_fdRoutes.keys)) {

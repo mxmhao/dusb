@@ -2,7 +2,7 @@
   "name": "golden-linux-asm105x-sata-bridge",
   "provenance": {
     "kind": "golden",
-    "origin": "真机抓取（2026-10-27）：ASMedia ASM105x SATA 桥（SuperSpeed 5Gbps，Bus 002 Dev 051）；/sys/bus/usb/devices/2-2/descriptors 快照 + sysfs 字符串缓存（键 = 描述符索引真值）；26 号票对拍副产物。病态形状：SuperSpeed 形态（bcdUSB 3.00 / mps0=9=512 / bMaxPower 8mA 单位字段）+ 单接口双 alt setting（alt 0 MSC BOT + alt 1 UAS）+ SS 端点伴随描述符与 4 字节 0x24 杂项（6B/4B 非标准长度——解析器按 bLength 跳过面）",
+    "origin": "Captured from a real device (2026-10-27): ASMedia ASM105x SATA bridge (SuperSpeed 5Gbps, Bus 002 Dev 051); /sys/bus/usb/devices/2-2/descriptors snapshot + sysfs string cache (keys = true descriptor indexes); parity-batch byproduct. Notable shape: SuperSpeed pattern (bcdUSB 3.00 / mps0=9=512 / bMaxPower 8mA unit field) + single interface with dual alt settings (alt 0 MSC BOT + alt 1 UAS) + SS endpoint companion descriptors and a 4-byte 0x24 misc (6B/4B non-standard lengths — exercising the parser's skip-by-bLength path)",
     "vid": "174c",
     "pid": "55aa",
     "platform": "linux"

@@ -190,8 +190,9 @@ final class WindowsHotplugWatch implements BackendWatchHandle {
           );
           if (cr != crSuccess) {
             throw StateError(
-              'dusb：CM_Register_Notification 失败（过滤器 #$i，'
-              'CR 0x${cr.toRadixString(16)}）——hotplug 注册不可用',
+              'dusb: CM_Register_Notification failed (filter #$i, '
+              'CR 0x${cr.toRadixString(16)}) — hotplug registration '
+              'unavailable',
             );
           }
           _registrations.add(out.value);

@@ -3,7 +3,7 @@
   "provenance": {
     "kind": "synthetic",
     "boundary": "truncated",
-    "origin": "配置 blob 末端点描述符中途截断（wTotalLength=29 与字节流一致，末端点声明 7 字节仅 4 在场）——解析器不得越界读（测试审查批勘误：原向量声明 32 实给 29，被 wTotalLength 前置检查拦截、越界守卫从未到达）",
+    "origin": "Config blob with the last endpoint descriptor truncated mid-way (wTotalLength=29 consistent with the byte stream; the last endpoint declares 7 bytes but only 4 are present) — the parser must not read out of bounds (review erratum: an earlier revision of this vector declared 32 and supplied 29, which the wTotalLength precheck caught while the out-of-bounds guard was never reached)",
     "vid": "1234",
     "pid": "0004",
     "platform": "synthetic"

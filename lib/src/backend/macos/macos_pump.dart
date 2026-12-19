@@ -288,7 +288,9 @@ final class MacOsEventPump {
       // error (completion-side delivery).
       onError: (Object e) {
         if (!pump._ready.isCompleted) {
-          pump._ready.completeError(StateError('dusb：事件泵孵化失败：$e'));
+          pump._ready.completeError(
+            StateError('dusb: event pump spawn failed: $e'),
+          );
         }
         pump._closeIoListener(); // no pump → no trampoline calls — close
         fromPump.close();
@@ -339,7 +341,9 @@ final class MacOsEventPump {
       // an error (same port close).
       if (message.startsWith('dusb-pump-failed')) {
         if (!_ready.isCompleted) {
-          _ready.completeError(StateError('dusb：事件泵启动失败：$message'));
+          _ready.completeError(
+            StateError('dusb: event pump startup failed: $message'),
+          );
         }
       } else {
         _exited = true;

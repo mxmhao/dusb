@@ -1,5 +1,5 @@
 name: android_fromfd
-description: "dusb Android fromFd 接缝全链示范（0140）——Kotlin UsbManager 权限流 + openFromFd + 控制传输 + bulk + 拔线收尾。"
+description: "Full-chain demo of the dusb Android fromFd seam — Kotlin UsbManager permission flow + openFromFd + control transfers + bulk + unplug teardown."
 publish_to: 'none'
 version: 0.1.0+1
 

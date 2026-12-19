@@ -16,23 +16,26 @@ void main() {
   setUp(resetBackend);
   tearDown(resetBackend);
 
-  group('S1：listDevices 枚举视图面（0141 批一——0133 裁决 E 设备侧延伸）', () {
-    test('Linux 变体 → UsbLinuxDevice（sysfsPath/busnum 平台面 + 公共面不变）', () async {
-      debugBackend = FakeUsbBackend(devices: [demoAnchor()]);
-      final devices = await listDevices();
-      expect(devices, hasLength(1));
-      final d = devices.single;
-      expect(d, isA<UsbLinuxDevice>());
-      final linux = d as UsbLinuxDevice;
-      expect(linux.sysfsPath, '/sys/devices/usb20/20-1');
-      expect(linux.busnum, 1);
-      // Common face unchanged (view dispatch does not change common semantics).
-      expect(d.vendorId, 0x0951);
-      expect(d.productId, 0x1666);
-    });
+  group('S1: the listDevices enumeration view face', () {
+    test(
+      'Linux variant → UsbLinuxDevice (sysfsPath/busnum platform face + common face unchanged)',
+      () async {
+        debugBackend = FakeUsbBackend(devices: [demoAnchor()]);
+        final devices = await listDevices();
+        expect(devices, hasLength(1));
+        final d = devices.single;
+        expect(d, isA<UsbLinuxDevice>());
+        final linux = d as UsbLinuxDevice;
+        expect(linux.sysfsPath, '/sys/devices/usb20/20-1');
+        expect(linux.busnum, 1);
+        // Common face unchanged (view dispatch does not change common semantics).
+        expect(d.vendorId, 0x0951);
+        expect(d.productId, 0x1666);
+      },
+    );
 
     test(
-      'Windows 变体 → UsbWindowsDevice（instanceId/parent/locationPaths）',
+      'Windows variant → UsbWindowsDevice (instanceId/parent/locationPaths)',
       () async {
         debugBackend = FakeUsbBackend(devices: [_windowsDevice()]);
         final d = (await listDevices()).single as UsbWindowsDevice;
@@ -44,41 +47,53 @@ void main() {
       },
     );
 
-    test('macOS 变体 → UsbMacosDevice（locationId/registryEntryId）', () async {
-      debugBackend = FakeUsbBackend(devices: [_macosDevice()]);
-      final d = (await listDevices()).single as UsbMacosDevice;
-      expect(d.locationId, 0x01000000);
-      expect(d.registryEntryId, 0x37D);
-      // Common face unchanged.
-      expect(d.busId, '01');
-    });
+    test(
+      'macOS variant → UsbMacosDevice (locationId/registryEntryId)',
+      () async {
+        debugBackend = FakeUsbBackend(devices: [_macosDevice()]);
+        final d = (await listDevices()).single as UsbMacosDevice;
+        expect(d.locationId, 0x01000000);
+        expect(d.registryEntryId, 0x37D);
+        // Common face unchanged.
+        expect(d.busId, '01');
+      },
+    );
   });
 
-  group('S2/S3 事实钉：同构造器分派面（hotplug 事件与 rootHub 同路）', () {
-    test('S2：hotplug Connected 事件 device = 平台视图（Linux 变体）', () async {
-      final fake = FakeUsbBackend();
-      debugBackend = fake;
-      final events = <UsbHotplugEvent>[];
-      final sub = watchDevices().listen(events.add);
-      fake.plug(demoAnchor(nativeKey: 2));
-      await Future<void>.delayed(Duration.zero);
-      await sub.cancel();
-      expect(events, hasLength(1));
-      expect(
-        (events.single as UsbDeviceConnected).device,
-        isA<UsbLinuxDevice>(),
+  group(
+    'S2/S3 fact pins: the same-constructor dispatch face (hotplug events and rootHub on the same route)',
+    () {
+      test(
+        'S2: the hotplug Connected event device = platform view (Linux variant)',
+        () async {
+          final fake = FakeUsbBackend();
+          debugBackend = fake;
+          final events = <UsbHotplugEvent>[];
+          final sub = watchDevices().listen(events.add);
+          fake.plug(demoAnchor(nativeKey: 2));
+          await Future<void>.delayed(Duration.zero);
+          await sub.cancel();
+          expect(events, hasLength(1));
+          expect(
+            (events.single as UsbDeviceConnected).device,
+            isA<UsbLinuxDevice>(),
+          );
+        },
       );
-    });
 
-    test('S3：UsbLinuxBusInfo.rootHub = UsbLinuxDevice（平台字段透传）', () async {
-      debugBackend = FakeUsbBackend(buses: [_linuxBus()]);
-      final b = (await listBuses()).single as UsbLinuxBusInfo;
-      expect(b.rootHub, isA<UsbLinuxDevice>());
-      final hub = b.rootHub as UsbLinuxDevice;
-      expect(hub.sysfsPath, '/sys/devices/usb20/20-1');
-      expect(hub.busnum, 1);
-    });
-  });
+      test(
+        'S3: UsbLinuxBusInfo.rootHub = UsbLinuxDevice (platform field passthrough)',
+        () async {
+          debugBackend = FakeUsbBackend(buses: [_linuxBus()]);
+          final b = (await listBuses()).single as UsbLinuxBusInfo;
+          expect(b.rootHub, isA<UsbLinuxDevice>());
+          final hub = b.rootHub as UsbLinuxDevice;
+          expect(hub.sysfsPath, '/sys/devices/usb20/20-1');
+          expect(hub.busnum, 1);
+        },
+      );
+    },
+  );
 }
 
 /// Linux-shaped bus (the rootHub reuses the demoAnchor Linux variant

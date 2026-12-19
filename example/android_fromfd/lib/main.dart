@@ -72,7 +72,7 @@ class _DemoPageState extends State<_DemoPage> {
     try {
       await fn();
     } catch (e) {
-      _say('demo: FAIL —— $e');
+      _say('demo: FAIL — \$e');
     } finally {
       setState(() => _busy = false);
     }
@@ -80,7 +80,7 @@ class _DemoPageState extends State<_DemoPage> {
 
   Future<void> _listDevices() => _guarded(() async {
     final list = await _channel.invokeMethod<List<Object?>>('listDevices');
-    _say('demo: ${list?.length ?? 0} 台 USB 设备（UsbManager 侧）');
+    _say('demo: ${list?.length ?? 0} USB device(s) on the UsbManager side');
     for (final d in list?.cast<Map>() ?? const <Map>[]) {
       final vid = (d['vid'] as num).toInt();
       final pid = (d['pid'] as num).toInt();
@@ -100,40 +100,42 @@ class _DemoPageState extends State<_DemoPage> {
     }))!;
     final handle = await UsbDeviceHandle.openFromFd(fd);
     _say(
-      'demo: openFromFd OK——'
+      'demo: openFromFd OK — '
       'vid=0x${handle.deviceDescriptor.vendorId.toRadixString(16)} '
       'configs=${handle.configurations.length} '
       'speed=${handle.speed}',
     );
     await handle.close();
-    _say('demo: close 收口（fd 已关）');
+    _say('demo: close teardown done (fd closed)');
   });
 
   /// Hardware-run driver: the four red-line items + a full-surface lite
   /// pass (manual unplug step included).
   Future<void> _runProbe() => _guarded(() async {
     final (vid, pid) = _vidPid;
-    _say('demo: 权限流 → openDevice vid=$vid pid=$pid（未授权时弹窗人点）');
+    _say(
+      'demo: permission flow → openDevice vid=\$vid pid=\$pid (dialog is user-confirmed when unauthorized)',
+    );
     final fd = (await _channel.invokeMethod<int>('openDevice', {
       'vid': vid,
       'pid': pid,
     }))!;
-    _say('demo: fd=$fd 已让渡 → openFromFd');
+    _say('demo: fd=\$fd handed over → openFromFd');
     // Unsupported-surface demo (Android subset):
     try {
       await listDevices();
-      _say('demo: 意外——listDevices 在 Android 未拒载？');
+      _say('demo: unexpected — listDevices not rejected on Android?');
     } on UnsupportedError {
-      _say('demo: 拒载面 OK（listDevices → UnsupportedError）');
+      _say('demo: unsupported-face OK (listDevices → UnsupportedError)');
     }
     final allPass = await runAndroidFromFdProbe(fd, log: _say);
-    _say('demo: 探针结束 ${allPass ? 'ALL PASS' : 'HAS FAIL'}');
+    _say('demo: probe finished ${allPass ? 'ALL PASS' : 'HAS FAIL'}');
   });
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('dusb · openFromFd 全链')),
+      appBar: AppBar(title: const Text('dusb · openFromFd full chain')),
       body: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(
@@ -162,15 +164,15 @@ class _DemoPageState extends State<_DemoPage> {
               children: [
                 OutlinedButton(
                   onPressed: _listDevices,
-                  child: const Text('列设备（UsbManager）'),
+                  child: const Text('List devices (UsbManager)'),
                 ),
                 OutlinedButton(
                   onPressed: _quickOpen,
-                  child: const Text('权限流 + openFromFd'),
+                  child: const Text('Permission flow + openFromFd'),
                 ),
                 FilledButton(
                   onPressed: _busy ? null : _runProbe,
-                  child: const Text('跑探针（含拔线）'),
+                  child: const Text('Run probe (incl. unplug)'),
                 ),
               ],
             ),

@@ -48,7 +48,9 @@ final Pointer<NativeFunction<Void Function(Pointer<Void>)>> _freePointer =
 Uint8List ownedCopyOut(Pointer<Uint8> staging, int n) {
   final dst = _malloc(n);
   if (dst.address == 0) {
-    throw ArgumentError('无法为 owned 拷出分配 $n 字节（ENOMEM）');
+    throw ArgumentError(
+      'cannot allocate $n bytes for the owned copy-out (ENOMEM)',
+    );
   }
   _memcpy(dst, staging.cast(), n);
   return dst.cast<Uint8>().asTypedList(n, finalizer: _freePointer, token: dst);

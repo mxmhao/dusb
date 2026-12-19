@@ -195,17 +195,19 @@ final class UsbEndpointDescriptor {
 /// throws [FormatException].
 UsbDeviceDescriptor parseDeviceDescriptor(Uint8List bytes) {
   if (bytes.length < 18) {
-    throw FormatException('设备描述符截断：${bytes.length} 字节 < 18（bLength 声明 18）');
+    throw FormatException(
+      'device descriptor truncated: ${bytes.length} bytes < 18 (bLength declares 18)',
+    );
   }
   if (bytes[0] != 18) {
     throw FormatException(
-      '设备描述符 bLength 非法：0x${bytes[0].toRadixString(16)}（须为 18）',
+      'device descriptor bLength invalid: 0x${bytes[0].toRadixString(16)} (must be 18)',
     );
   }
   if (bytes[1] != usbDescriptorTypeDevice) {
     throw FormatException(
-      '设备描述符 bDescriptorType 非法：0x${bytes[1].toRadixString(16)}'
-      '（须为 0x01）',
+      'device descriptor bDescriptorType invalid: '
+      '0x${bytes[1].toRadixString(16)} (must be 0x01)',
     );
   }
   return UsbDeviceDescriptor(
@@ -238,29 +240,34 @@ UsbDeviceDescriptor parseDeviceDescriptor(Uint8List bytes) {
 /// [UsbConfigurationDescriptor.interfaces]; every level is frozen.
 UsbConfigurationDescriptor parseConfigurationDescriptor(Uint8List blob) {
   if (blob.length < 9) {
-    throw FormatException('配置描述符截断：${blob.length} 字节 < 9');
+    throw FormatException(
+      'configuration descriptor truncated: ${blob.length} bytes < 9',
+    );
   }
   if (blob[0] != 9) {
     throw FormatException(
-      '配置描述符 bLength 非法：0x${blob[0].toRadixString(16)}（须为 9）',
+      'configuration descriptor bLength invalid: 0x${blob[0].toRadixString(16)} (must be 9)',
     );
   }
   if (blob[1] != usbDescriptorTypeConfiguration) {
     throw FormatException(
-      '配置描述符 bDescriptorType 非法：0x${blob[1].toRadixString(16)}'
-      '（须为 0x02）',
+      'configuration descriptor bDescriptorType invalid: '
+      '0x${blob[1].toRadixString(16)} (must be 0x02)',
     );
   }
   final totalLength = blob[2] | (blob[3] << 8);
   if (totalLength != blob.length) {
     throw FormatException(
-      '配置描述符 wTotalLength $totalLength 与实际字节数 ${blob.length} '
-      '不一致（截断或多余字节）',
+      'configuration descriptor wTotalLength $totalLength inconsistent '
+      'with the actual byte count ${blob.length} (truncated, or extra '
+      'bytes)',
     );
   }
   final numInterfaces = blob[4];
   if (numInterfaces == 0) {
-    throw FormatException('零长配置：bNumInterfaces = 0（无任何接口）');
+    throw FormatException(
+      'empty configuration: bNumInterfaces = 0 (no interfaces at all)',
+    );
   }
 
   // Two-phase construction: mutable drafts during the walk, frozen
@@ -272,23 +279,25 @@ UsbConfigurationDescriptor parseConfigurationDescriptor(Uint8List blob) {
   while (offset < blob.length) {
     if (blob.length - offset < 2) {
       throw FormatException(
-        '子描述符头不完整：偏移 $offset 起仅剩 ${blob.length - offset} 字节',
+        'subdescriptor header incomplete: only ${blob.length - offset} bytes left from offset $offset',
       );
     }
     final bLength = blob[offset];
     if (bLength == 0) {
-      throw FormatException('子描述符 bLength = 0（偏移 $offset，无法推进）');
+      throw FormatException(
+        'subdescriptor bLength = 0 (offset $offset; cannot advance)',
+      );
     }
     if (offset + bLength > blob.length) {
       throw FormatException(
-        '子描述符越界：偏移 $offset 声明 $bLength 字节，'
-        '剩余 ${blob.length - offset}（中途截断）',
+        'subdescriptor out of bounds: offset $offset declares $bLength '
+        'bytes, ${blob.length - offset} remain (truncated mid-way)',
       );
     }
     switch (blob[offset + 1]) {
       case usbDescriptorTypeInterface:
         if (bLength < 9) {
-          throw FormatException('接口描述符 bLength $bLength < 9');
+          throw FormatException('interface descriptor bLength $bLength < 9');
         }
         drafts.add(
           _InterfaceDraft(
@@ -302,10 +311,12 @@ UsbConfigurationDescriptor parseConfigurationDescriptor(Uint8List blob) {
         );
       case usbDescriptorTypeEndpoint:
         if (bLength < 7) {
-          throw FormatException('端点描述符 bLength $bLength < 7');
+          throw FormatException('endpoint descriptor bLength $bLength < 7');
         }
         if (drafts.isEmpty) {
-          throw FormatException('端点描述符先于任何接口描述符（偏移 $offset）');
+          throw FormatException(
+            'endpoint descriptor before any interface descriptor (offset $offset)',
+          );
         }
         final address = blob[offset + 2];
         final attributes = blob[offset + 3];
@@ -332,7 +343,9 @@ UsbConfigurationDescriptor parseConfigurationDescriptor(Uint8List blob) {
   }
 
   if (drafts.isEmpty) {
-    throw FormatException('配置树不一致：bNumInterfaces = $numInterfaces 但无接口描述符');
+    throw FormatException(
+      'configuration tree inconsistent: bNumInterfaces = $numInterfaces but no interface descriptors',
+    );
   }
   return UsbConfigurationDescriptor(
     configurationValue: blob[5],
@@ -385,12 +398,14 @@ class _InterfaceDraft {
 /// information.
 String parseStringDescriptor(Uint8List bytes) {
   if (bytes.length < 2) {
-    throw FormatException('字符串描述符截断：${bytes.length} 字节 < 2');
+    throw FormatException(
+      'string descriptor truncated: ${bytes.length} bytes < 2',
+    );
   }
   if (bytes[1] != usbDescriptorTypeString) {
     throw FormatException(
-      '字符串描述符 bDescriptorType 非法：0x${bytes[1].toRadixString(16)}'
-      '（须为 0x03）',
+      'string descriptor bDescriptorType invalid: '
+      '0x${bytes[1].toRadixString(16)} (must be 0x03)',
     );
   }
   final units = (bytes.length - 2) ~/ 2;
@@ -408,12 +423,12 @@ String parseStringDescriptor(Uint8List bytes) {
 /// = an empty LANGID list — a legal protocol shape, no throw.
 List<int> parseStringDescriptorLanguages(Uint8List bytes) {
   if (bytes.length < 2) {
-    throw FormatException('LANGID 列表截断：${bytes.length} 字节 < 2');
+    throw FormatException('LANGID list truncated: ${bytes.length} bytes < 2');
   }
   if (bytes[1] != usbDescriptorTypeString) {
     throw FormatException(
-      'LANGID 列表 bDescriptorType 非法：0x${bytes[1].toRadixString(16)}'
-      '（须为 0x03）',
+      'LANGID list bDescriptorType invalid: '
+      '0x${bytes[1].toRadixString(16)} (must be 0x03)',
     );
   }
   return [

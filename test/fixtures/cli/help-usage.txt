@@ -1,9 +1,9 @@
-用法: dart run dusb [-v] [-d VID[:PID]] [--demo]     # 列设备
-      dart run dusb watch [-d VID[:PID]] [--demo]    # hotplug 事件
-      dart run dusb control -d VID:PID (in|out) --request N [选项]    # 控制传输
+usage: dart run dusb [-v] [-d VID[:PID]] [--demo]     # list devices
+      dart run dusb watch [-d VID[:PID]] [--demo]    # hotplug events
+      dart run dusb control -d VID:PID (in|out) --request N [options]    # control transfer
 
--h, --help       显示本用法说明。
--v, --verbose    详细模式：打开设备，打印完整描述符树与字符串。
--d, --device     按 VID[:PID] 过滤，十六进制，如 -d 0951 或 -d 0951:1666。
-    --demo       使用内置样本数据（实现未接入前的评审模式）。
-    --version    打印工具版本。
+-h, --help       Show this usage message.
+-v, --verbose    Verbose mode: open the device and print the full descriptor tree and strings.
+-d, --device     Filter by VID[:PID], hexadecimal, e.g. -d 8087 or -d 8087:8087.
+    --demo       Use built-in sample data (review mode before hardware wiring).
+    --version    Print the tool version.
