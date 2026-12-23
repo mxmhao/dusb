@@ -1,5 +1,9 @@
 # dusb
 
+[![License: BSD-3-Clause](https://img.shields.io/badge/License-BSD--3--Clause-blue.svg)](https://github.com/mxmhao/dusb/blob/0.1.x/LICENSE)
+[![Dart SDK ^3.12](https://img.shields.io/badge/Dart%20SDK-%5E3.12-0175C2.svg)](https://dart.dev)
+[![CI](https://github.com/mxmhao/dusb/actions/workflows/ci.yml/badge.svg?branch=0.1.x)](https://github.com/mxmhao/dusb/actions/workflows/ci.yml)
+
 A pure-Dart USB host library. dusb talks straight to the operating
 system's USB stack — macOS IOKit, Windows WinUSB, Linux usbfs — via
 dart:ffi, with **no libusb and no bundled native artifacts** (nothing

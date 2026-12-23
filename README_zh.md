@@ -1,5 +1,9 @@
 # dusb
 
+[![License: BSD-3-Clause](https://img.shields.io/badge/License-BSD--3--Clause-blue.svg)](https://github.com/mxmhao/dusb/blob/0.1.x/LICENSE)
+[![Dart SDK ^3.12](https://img.shields.io/badge/Dart%20SDK-%5E3.12-0175C2.svg)](https://dart.dev)
+[![CI](https://github.com/mxmhao/dusb/actions/workflows/ci.yml/badge.svg?branch=0.1.x)](https://github.com/mxmhao/dusb/actions/workflows/ci.yml)
+
 > **中文版可能滞后，以[英文版](README.md)为准。**
 > 本页代码块与英文版同源（照登同一份，不做单独维护）。
 

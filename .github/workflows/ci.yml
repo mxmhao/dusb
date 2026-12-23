@@ -1,0 +1,48 @@
+# CI for the public mirror repo. Same shape as the dev repo's CI:
+# - test: three-OS matrix (ubuntu / windows / macos-latest) running
+#   analyze + the full test suite. The suite carries both the
+#   fake-backend injection tests and a real-backend listDevices()
+#   smoke test per OS (no device fixtures needed).
+# - example-android-build: compile-level check of the Android shell
+#   example (no device needed). ubuntu-latest ships the Android SDK
+#   (ANDROID_HOME preset); Flutter is pinned via flutter-action. The
+#   library compiles in via the path dependency declared in
+#   example/android_fromfd.
+name: CI
+
+on:
+  push:
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      # Keep per-OS results independent: one red leg must not cancel
+      # the others.
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dart-lang/setup-dart@v1
+      - run: dart pub get
+      - run: dart analyze
+      - run: dart test
+
+  example-android-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.47.2
+          channel: stable
+          cache: true
+      - run: flutter pub get
+        working-directory: example/android_fromfd
+      - run: flutter build apk --debug
+        working-directory: example/android_fromfd
