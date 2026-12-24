@@ -1,7 +1,7 @@
 # dusb
 
 [![License: BSD-3-Clause](https://img.shields.io/badge/License-BSD--3--Clause-blue.svg)](https://github.com/mxmhao/dusb/blob/main/LICENSE)
-[![Dart SDK ^3.12](https://img.shields.io/badge/Dart%20SDK-%5E3.12-0175C2.svg)](https://dart.dev)
+[![Dart SDK ^3.12.2](https://img.shields.io/badge/Dart%20SDK-%5E3.12.2-0175C2.svg)](https://dart.dev)
 [![CI](https://github.com/mxmhao/dusb/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mxmhao/dusb/actions/workflows/ci.yml)
 
 English | [简体中文](README_zh.md)
@@ -44,7 +44,7 @@ inspired by Rust's [nusb].
 | Control transfers | interface-level | interface-level only | device + interface | device + interface |
 | Zero-copy (DMA direct) | ✅ | ✅ | ✅ (usbfs mmap) | ✅ (same backend) |
 
-Dart SDK ^3.12; pure Dart package, no native build step.
+Dart SDK ^3.12.2; pure Dart package, no native build step.
 
 ## Quickstart
 

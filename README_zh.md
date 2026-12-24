@@ -1,7 +1,7 @@
 # dusb
 
 [![License: BSD-3-Clause](https://img.shields.io/badge/License-BSD--3--Clause-blue.svg)](https://github.com/mxmhao/dusb/blob/main/LICENSE)
-[![Dart SDK ^3.12](https://img.shields.io/badge/Dart%20SDK-%5E3.12-0175C2.svg)](https://dart.dev)
+[![Dart SDK ^3.12.2](https://img.shields.io/badge/Dart%20SDK-%5E3.12.2-0175C2.svg)](https://dart.dev)
 [![CI](https://github.com/mxmhao/dusb/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mxmhao/dusb/actions/workflows/ci.yml)
 
 > **中文版可能滞后，以[英文版](README.md)为准。**
@@ -38,7 +38,7 @@ USB 栈——macOS IOKit、Windows WinUSB、Linux usbfs——**无 libusb、
 | 控制传输 | 接口级 | 仅接口级 | 设备级 + 接口级 | 设备级 + 接口级 |
 | 零拷贝（DMA 直达） | ✅ | ✅ | ✅（usbfs mmap） | ✅（同后端） |
 
-Dart SDK ^3.12；纯 Dart 包，无原生构建步骤。
+Dart SDK ^3.12.2；纯 Dart 包，无原生构建步骤。
 
 ## 快速上手
 
