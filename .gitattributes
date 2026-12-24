@@ -1,0 +1,3 @@
+# 全仓统一 LF（26 号票 CI 教训：GH Windows runner git autocrlf=true 把
+# 文本 checkout 成 CRLF——cli golden 逐字节比对红；金样与源码一律 LF）。
+* text=auto eol=lf
