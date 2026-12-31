@@ -1,5 +1,6 @@
 # dusb
 
+[![pub version](https://img.shields.io/pub/v/dusb.svg)](https://pub.dev/packages/dusb)
 [![License: BSD-3-Clause](https://img.shields.io/badge/License-BSD--3--Clause-blue.svg)](https://github.com/mxmhao/dusb/blob/main/LICENSE)
 [![Dart SDK ^3.12.2](https://img.shields.io/badge/Dart%20SDK-%5E3.12.2-0175C2.svg)](https://dart.dev)
 [![CI](https://github.com/mxmhao/dusb/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mxmhao/dusb/actions/workflows/ci.yml)
