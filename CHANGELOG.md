@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.1
+
+- Fixed Windows transfers getting stuck forever when a device is
+  unplugged while submissions are still being accepted: pending
+  IRPs now settle through timeout-grace synthesis (endpoint and
+  control transfers).
+- Fixed the Linux hotplug pump wedging after the first uevent while
+  a watcher is attached: the netlink socket is now non-blocking
+  (`SOCK_NONBLOCK`) with bounded draining.
+- Documented the watcher-less disconnect contract across the API
+  surface.
+
 ## 0.1.0
 
 Initial release.

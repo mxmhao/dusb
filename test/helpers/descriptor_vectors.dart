@@ -189,6 +189,7 @@ FakeDevice fakeDeviceFromVector(
   DescriptorVector vector, {
   int nativeKey = 1,
   bool openDenied = false,
+  bool holdControlTransfers = false,
   String? busId,
   UsbSpeed? speed,
 }) {
@@ -228,5 +229,6 @@ FakeDevice fakeDeviceFromVector(
     descriptors: descriptors,
     strings: vector.strings,
     openDenied: openDenied,
+    holdControlTransfers: holdControlTransfers,
   );
 }

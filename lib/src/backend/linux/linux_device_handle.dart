@@ -948,6 +948,15 @@ class LinuxInterfaceHandle implements BackendInterfaceHandle {
   }
 
   @override
+  void abandonTransfer(int transferId) {
+    // Always a no-op: usbfs cancels always settle through reap (an
+    // unlink lands as -ECANCELED / -ENOENT or completes with data,
+    // whichever comes first), so a record synthesized-settled
+    // elsewhere still leaves the table through its real completion
+    // path — no permanently-stuck IRP exists here.
+  }
+
+  @override
   Future<void> clearHalt(int endpointAddress) async {
     // Async body: guards surface as Future errors.
     _guardReleased();

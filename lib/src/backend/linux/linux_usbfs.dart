@@ -192,8 +192,14 @@ const int afNetlink = 16;
 /// `SOCK_RAW` (asm-generic/socket.h = 3).
 const int sockRaw = 3;
 
-/// `SOCK_CLOEXEC` (asm-generic/fcntl.h 0o2000000 — same value as [oCloexec]).
+/// `SOCK_CLOEXEC` (kernel `net.h` alias of `O_CLOEXEC`; asm-generic/fcntl.h
+/// 0o2000000 = 0x80000 — same value as [oCloexec]).
 const int sockCloexec = 0x80000;
+
+/// `SOCK_NONBLOCK` (kernel `net.h` alias of `O_NONBLOCK`; asm-generic/fcntl.h
+/// 0o4000 = 0x800). The uevent socket is created non-blocking so the pump's
+/// drain loop reaches its EAGAIN exit on an empty queue.
+const int sockNonblock = 0x800;
 
 /// `NETLINK_KOBJECT_UEVENT` (uapi linux/netlink.h = 15).
 const int netlinkKobjectUevent = 15;
@@ -559,13 +565,17 @@ int usbfsRead(int fd, Pointer<Uint8> buf, int count) => _readFd(fd, buf, count);
 // netlink uevent socket (watch registration synchronous section)
 // ---------------------------------------------------------------------------
 
-/// Build a `NETLINK_KOBJECT_UEVENT` group-1 socket (socket + bind;
-/// failures are decidable in the synchronous section — one of the
+/// Build a non-blocking `NETLINK_KOBJECT_UEVENT` group-1 socket (socket +
+/// bind; failures are decidable in the synchronous section — one of the
 /// contracted registration failure channels). Throws [StateError] with
 /// the errno (failure face = netlink-less kernel / extreme container —
 /// not a permission family: group-1 multicast needs no privilege).
 int netlinkUeventSocket() {
-  final fd = _socket(afNetlink, sockRaw | sockCloexec, netlinkKobjectUevent);
+  final fd = _socket(
+    afNetlink,
+    sockRaw | sockCloexec | sockNonblock,
+    netlinkKobjectUevent,
+  );
   if (fd < 0) {
     throw StateError(
       'dusb: NETLINK_KOBJECT_UEVENT socket creation failed (errno '
@@ -593,9 +603,9 @@ int netlinkUeventSocket() {
   }
 }
 
-/// recvfrom(2): pump-side uevent read (loop to EAGAIN after POLLIN).
-/// Returns ≥0 = message bytes; on -1 read [currentErrno] (EAGAIN =
-/// drained, ENOBUFS = reset signal, EINTR = retry).
+/// recvfrom(2): pump-side uevent read (loop to EAGAIN after POLLIN on the
+/// non-blocking watch socket). Returns ≥0 = message bytes; on -1 read
+/// [currentErrno] (EAGAIN = drained, ENOBUFS = reset signal, EINTR = retry).
 int netlinkRecvfrom(
   int fd,
   Pointer<Uint8> buf,

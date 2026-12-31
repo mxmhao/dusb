@@ -5,6 +5,8 @@
 // Linux-only (libc poll/pipe2 bindings; on the CI matrix the other
 // platforms skip the whole group without touching Linux syscalls).
 // Mirrors the structure of macos_pump_test.dart.
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:dusb/dusb.dart';
@@ -14,6 +16,7 @@ import 'package:dusb/src/backend/linux/linux_usbfs.dart';
 import 'package:test/test.dart';
 
 import 'helpers/fake_backend.dart';
+import 'helpers/package_root.dart';
 
 void main() {
   if (!Platform.isLinux) return; // CI matrix: macOS / Windows have no usbfs
@@ -103,6 +106,43 @@ void main() {
       usbfsClose(fd);
       backend.dispose();
       await Future<void>.delayed(const Duration(milliseconds: 100));
+    },
+  );
+
+  test(
+    'netlinkUeventSocket → non-blocking: empty-queue recvfrom returns EAGAIN immediately',
+    () async {
+      // The pump drain loop reads until EAGAIN; on a blocking socket that
+      // exit is unreachable and the pump parks in recvfrom forever after
+      // the first uevent. The probe runs out-of-process so a blocking
+      // regression cannot wedge this test isolate.
+      final probe = packageRoot().uri
+          .resolve('test/helpers/linux_netlink_recv_probe.dart')
+          .toFilePath();
+      final process = await Process.start(Platform.resolvedExecutable, [probe]);
+      final out = StringBuffer();
+      final err = StringBuffer();
+      final stdoutDone = process.stdout
+          .transform(utf8.decoder)
+          .forEach(out.write);
+      final stderrDone = process.stderr
+          .transform(utf8.decoder)
+          .forEach(err.write);
+      try {
+        final code = await process.exitCode.timeout(
+          const Duration(seconds: 15),
+        );
+        await Future.wait([stdoutDone, stderrDone]);
+        expect(code, 0, reason: 'stdout: $out\nstderr: $err');
+        expect(out.toString().trim(), 'recvfrom=-1 errno=$eagain');
+      } on TimeoutException {
+        process.kill(ProcessSignal.sigkill);
+        await process.exitCode;
+        fail(
+          'recvfrom on an empty netlink socket blocked — the watch socket '
+          'is not non-blocking (the pump drain loop never reaches EAGAIN)',
+        );
+      }
     },
   );
 

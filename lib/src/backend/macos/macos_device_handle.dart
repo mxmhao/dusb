@@ -1204,6 +1204,14 @@ class MacOsInterfaceHandle implements BackendInterfaceHandle {
   }
 
   @override
+  void abandonTransfer(int transferId) {
+    // Always a no-op: the kernel always settles cancels (AbortPipe /
+    // kernel timeouts complete through the pump), so the real callback
+    // still empties the table after a synthesized settlement — no
+    // permanently-stuck IRP exists here.
+  }
+
+  @override
   Future<void> clearHalt(int endpointAddress) async {
     _guardReleased();
     // No pipeRef mapping (alt race / descriptor mismatch) — same root

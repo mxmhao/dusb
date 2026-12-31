@@ -1,6 +1,6 @@
 name: dusb
 description: Pure-Dart FFI USB host library talking straight to macOS IOKit, Windows WinUSB and Linux usbfs, with zero-copy leases and pipelined streams.
-version: 0.1.0
+version: 0.1.1
 repository: https://github.com/mxmhao/dusb
 
 environment:

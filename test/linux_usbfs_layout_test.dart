@@ -128,12 +128,13 @@ void main() {
       test('netlink constants (asm-generic + uapi netlink.h)', () {
         // AF_NETLINK (asm-generic/socket.h = 16); SOCK_RAW=3, SOCK_CLOEXEC
         // shares the O_CLOEXEC value 0o2000000 (asm-generic/fcntl.h);
-        // protocol NETLINK_KOBJECT_UEVENT=15 (uapi linux/netlink.h);
-        // group 1 = 1<<0 (the kernel's kobject_uevent send side uses
-        // dst_group=1).
+        // SOCK_NONBLOCK shares the O_NONBLOCK value 0o4000; protocol
+        // NETLINK_KOBJECT_UEVENT=15 (uapi linux/netlink.h); group 1 =
+        // 1<<0 (the kernel's kobject_uevent send side uses dst_group=1).
         expect(afNetlink, 16);
         expect(sockRaw, 3);
         expect(sockCloexec, 0x80000);
+        expect(sockNonblock, 0x800);
         expect(netlinkKobjectUevent, 15);
         expect(kobjectUeventGroupKernel, 1);
       });

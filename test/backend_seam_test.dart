@@ -336,6 +336,9 @@ class _StubInterfaceHandle implements BackendInterfaceHandle {
   void cancelTransfer(int transferId) {}
 
   @override
+  void abandonTransfer(int transferId) {}
+
+  @override
   Future<void> clearHalt(int endpointAddress) async {}
 
   @override

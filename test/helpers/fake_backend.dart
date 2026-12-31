@@ -533,11 +533,50 @@ class FakeUsbBackend implements UsbBackend {
   /// usual.
   bool disconnectSubmissionsAccepted = false;
 
+  /// Platform shape knob (the control plane's Windows shape —
+  /// the knob-twin of [disconnectSubmissionsAccepted] for control
+  /// transfers): true = controls behave like the Windows backend around
+  /// a gone device — (a) interface-level controls submitted after the
+  /// device is gone are accepted and hang forever (the WinUSB
+  /// acceptance window; the core's disconnect flag is the only
+  /// rejection face); (b) the disconnect batch does **not** settle
+  /// in-flight controls (the real disconnect batch never touches the
+  /// control table — the core's device-op ledger settles the wrapper);
+  /// (c) release on a gone device abandons this interface's in-flight
+  /// controls instead of settling them (zombie bit + site record, the
+  /// Future stays pending); (d) close settles
+  /// leftovers Cancelled and records the abandonment site; (e) a held
+  /// timed control does not settle at its deadline — the timer re-arms
+  /// as a grace deadline and settles ControlTimeout + grace site (the
+  /// disconnect leg's timeout backstop). Default false = the
+  /// Linux/macOS shape (submit-side refusal / natural teardown).
+  bool disconnectControlsAccepted = false;
+
+  /// Control-plane abandonment site record (the fake counterpart
+  /// of the Windows abandoned bit — the observation surface for
+  /// "which companion face abandoned the zombie"): 'close' / 'release'
+  /// / 'grace' appended exactly once per zombie at the moment of
+  /// abandonment. The disconnect batch never appears here (the core's
+  /// ledger settles the wrapper; the seam-assertion source that the
+  /// bulk abandonTransfer face stays disjoint from control ids lives
+  /// in [abandonedTransferIds]).
+  final List<String> abandonedControls = [];
+
   /// clearHalt arrival record (the fake has no halt state; the record is
   /// the semantics): endpoint addresses appended per call, to assert "the
   /// core really forwarded clearHalt to the backend with the right
   /// address".
   final List<int> clearHaltCalls = [];
+
+  /// abandonTransfer arrival record (the propagation observatory
+  /// for backend in-flight-table abandonment): each abandonment
+  /// call accompanying a synthesized settlement (convenience-layer
+  /// timeout grace / disconnect batch) leaves a trace here — the
+  /// assertion source for "the core really abandoned the backend
+  /// in-flight entry of every synthesized-settled record (drain
+  /// predicates unblocked)". Records all arrivals, regardless of
+  /// which leg caused them.
+  final List<int> abandonedTransferIds = [];
 
   List<FakeDevice> get devices => _devices;
 
@@ -1069,7 +1108,32 @@ class _PendingControl {
   /// fake counterpart of the Windows owner- / Linux origin-directed
   /// cancellation bookkeeping).
   final FakeInterfaceHandle? origin;
+
+  /// Zombie bit (the fake counterpart of the Windows abandoned
+  /// bit — the record stays in the table): set when a
+  /// companion face abandons the record. Release-on-gone abandons
+  /// **without** settling (the Future hangs until close); close/grace
+  /// abandon alongside their settlement. Guards
+  /// the site record against double-entry (a settled zombie met again
+  /// by a later pass records nothing).
+  bool zombie = false;
+
+  /// Settlement idempotence bit (the fake counterpart of the Windows
+  /// settled flag): true once the Future has been delivered (abort /
+  /// grace / close settlement). A late kernel-style completion on a
+  /// settled record reaps it from the table without re-delivering —
+  /// the zero-steal criterion of the late-callback seam
+  /// ([FakeDeviceHandle.completeHeldControl]).
+  bool settled = false;
 }
+
+/// Windows control-timeout grace — a copy of
+/// `kWindowsControlTimeoutGrace` from windows_device_handle.dart
+/// (importing the real home would drag winusb_c.dart's top-level
+/// `DynamicLibrary.open('winusb.dll')` into every platform's test
+/// run); drift is pinned by control_zombie_test's bounded assertions
+/// (the grace must stay far below their 5s criteria).
+const Duration _fakeControlTimeoutGrace = Duration(milliseconds: 250);
 
 class FakeDeviceHandle implements BackendDeviceHandle {
   FakeDeviceHandle._(this._backend, this._device, {this.adoptedFd}) {
@@ -1104,9 +1168,14 @@ class FakeDeviceHandle implements BackendDeviceHandle {
 
   /// Disconnect teardown: device-level operations get Disconnected,
   /// in-flight transfers get disconnected, in-flight control transfers
-  /// get UsbDisconnectedException.
+  /// get UsbDisconnectedException — unless the Windows-shape knob
+  /// ([FakeUsbBackend.disconnectControlsAccepted]) is on: the real
+  /// disconnect batch never touches the control table (the core's
+  /// device-op ledger settles the wrapper; the record stays as a
+  /// zombie until release / close / grace abandons it).
   void _deviceGone() {
     _backend._finalizeHandleTransfers(this, BackendTransferError.disconnected);
+    if (_backend.disconnectControlsAccepted) return;
     _settleControls(
       UsbDisconnectedException('fake: device unplugged during operation'),
     );
@@ -1115,13 +1184,35 @@ class FakeDeviceHandle implements BackendDeviceHandle {
   /// Settles in-flight control transfers (non-null [only] = settle only
   /// that interface's origins — the release-teardown directional
   /// cancellation; null = all — reset / close / disconnect batch
-  /// termination). Settling and table removal happen in the same pass
+  /// termination). The plain paths settle and remove in the same pass
   /// (removeWhere) — the abort = completeError delivery is a microtask,
   /// there is no synchronous re-entry path, so a double-settle surface
-  /// does not exist.
-  void _settleControls(UsbException error, {FakeInterfaceHandle? only}) {
+  /// does not exist. Non-null [abandonSite] = the close companion face
+  /// in the Windows b-form discipline: records **stay in the table**
+  /// (only a late kernel-style completion
+  /// [completeHeldControl] or handle teardown reaps them), each
+  /// still-unsettled record abandoned **with** its settlement — site
+  /// recorded once (the zombie bit guards re-entry), the settlement
+  /// delivering the Future the release face left hanging.
+  void _settleControls(
+    UsbException error, {
+    FakeInterfaceHandle? only,
+    String? abandonSite,
+  }) {
+    if (abandonSite != null) {
+      for (final c in _pendingControls) {
+        if (c.settled) continue; // already delivered (grace / earlier pass)
+        if (!c.zombie) {
+          c.zombie = true;
+          _backend.abandonedControls.add(abandonSite);
+        }
+        c.abort(error);
+      }
+      return;
+    }
     _pendingControls.removeWhere((c) {
       if (only != null && !identical(c.origin, only)) return false;
+      if (c.settled) return true; // already delivered — reap silently
       c.abort(error);
       return true;
     });
@@ -1135,11 +1226,12 @@ class FakeDeviceHandle implements BackendDeviceHandle {
   bool hasPendingControlFrom(FakeInterfaceHandle origin) =>
       _pendingControls.any((c) => identical(c.origin, origin));
 
-  void _guardOpen() {
+  void _guardOpen({bool acceptWhenGone = false}) {
     if (_disposed) {
       throw StateError('fake: handle already disposed');
     }
-    if (_device.isGone) {
+    if (_device.isGone &&
+        !(acceptWhenGone && _backend.disconnectControlsAccepted)) {
       throw UsbDisconnectedException('fake: device unplugged');
     }
   }
@@ -1252,7 +1344,10 @@ class FakeDeviceHandle implements BackendDeviceHandle {
     FakeInterfaceHandle? origin,
     Duration? timeout,
   }) async {
-    _guardOpen();
+    // Windows acceptance window: interface-level controls on a
+    // gone device are accepted (device-level ones keep refusing — the
+    // real Windows backend has no device-level control face at all).
+    _guardOpen(acceptWhenGone: origin != null);
     _guardInvalidated();
     if (_device.holdControlTransfers) {
       await _holdControl(origin: origin, timeout: timeout);
@@ -1278,7 +1373,8 @@ class FakeDeviceHandle implements BackendDeviceHandle {
     FakeInterfaceHandle? origin,
     Duration? timeout,
   }) async {
-    _guardOpen();
+    // The OUT twin of controlIn's acceptance window.
+    _guardOpen(acceptWhenGone: origin != null);
     _guardInvalidated();
     if (_device.holdControlTransfers) {
       await _holdControl(origin: origin, timeout: timeout);
@@ -1314,6 +1410,7 @@ class FakeDeviceHandle implements BackendDeviceHandle {
     Timer? timeoutTimer;
     late final _PendingControl pending;
     void abort(UsbException error) {
+      pending.settled = true;
       timeoutTimer?.cancel();
       done.completeError(error);
     }
@@ -1322,6 +1419,34 @@ class FakeDeviceHandle implements BackendDeviceHandle {
     _pendingControls.add(pending);
     if (timeout != null) {
       timeoutTimer = Timer(timeout, () {
+        if (_device.isGone && _backend.disconnectControlsAccepted) {
+          // Windows shape: the timeout's cancellation is
+          // ineffective on the unplugged device (the IRP never
+          // completes) — re-arm as the grace deadline. The field
+          // reassignment mirrors the real backend's rec.timer re-arm:
+          // every settle face (close's settlement, release's abort)
+          // cancels through the shared field, so a face racing the
+          // grace cancels it here too; the isCompleted belt below is
+          // the second guard.
+          timeoutTimer = Timer(_fakeControlTimeoutGrace, () {
+            if (done.isCompleted) return; // settled out from under us
+            // b-form: settle + abandon **in place** — the record
+            // leaves only via the late kernel-style completion seam
+            // ([completeHeldControl]) or handle teardown.
+            pending.settled = true;
+            if (!pending.zombie) {
+              pending.zombie = true;
+              _backend.abandonedControls.add('grace');
+            }
+            done.completeError(
+              UsbControlTimeoutException(
+                'fake: control transfer timed out after $timeout '
+                '(disconnect grace settlement)',
+              ),
+            );
+          });
+          return;
+        }
         _pendingControls.remove(pending);
         abort(
           UsbControlTimeoutException(
@@ -1345,8 +1470,37 @@ class FakeDeviceHandle implements BackendDeviceHandle {
     return _device.descriptorFor(descriptorType, descriptorIndex);
   }
 
+  /// Late kernel-style completion seam for held controls (CI
+  /// counterpart of the real callback arriving after CancelIoEx
+  /// retirement): one record leaves the table per call. A settled
+  /// record reaps with zero re-delivery (the zero-steal criterion —
+  /// the late callback must not steal or duplicate the outcome a
+  /// companion face already delivered); an abandoned-but-pending one
+  /// (release-on-gone) delivers Cancelled — the live-device release
+  /// shape, where the directed cancellation's IRP does complete; a
+  /// plain held one delivers Cancelled as an aborted-IRP completion.
+  void completeHeldControl() {
+    if (_pendingControls.isEmpty) return;
+    final c = _pendingControls.removeAt(0);
+    if (c.settled) return; // late callback on a settled record: reap only
+    c.abort(
+      UsbTransferCancelledException(
+        'fake: held control completed as aborted by the kernel',
+      ),
+    );
+  }
+
   @override
   void cancelPendingControlTransfers() {
+    if (_backend.disconnectControlsAccepted && _device.isGone) {
+      // Windows shape: the directed CancelIoEx is ineffective on
+      // the unplugged device (the IRPs never complete) — records stay
+      // in the table as zombies; the close chain's interface-release
+      // segment and dispose's synthetic settlement carry them (exactly
+      // the real backend's ordering: release abandons, group close
+      // settles).
+      return;
+    }
     _settleControls(
       UsbTransferCancelledException(
         'fake: control transfer cancelled by close/release finalization',
@@ -1423,12 +1577,17 @@ class FakeDeviceHandle implements BackendDeviceHandle {
     if (fd != null) _backend.closedFds.add(fd);
     // Defensive close-out teardown: the core should have already
     // cancelled endpoints and control transfers; leftovers terminate as
-    // Cancelled (the close teardown ordering).
+    // Cancelled (the close teardown ordering). Under the Windows-shape
+    // knob the settlement is the close companion abandonment:
+    // site recorded once, the Future hanging since release-on-gone
+    // finally settles Cancelled (the real backend's synthetic 995
+    // settlement).
     _backend._finalizeHandleTransfers(this, BackendTransferError.cancelled);
     _settleControls(
       UsbTransferCancelledException(
         'fake: control transfer cancelled by handle close',
       ),
+      abandonSite: _backend.disconnectControlsAccepted ? 'close' : null,
     );
     for (final iface in _claims) {
       iface._released = true;
@@ -1558,6 +1717,22 @@ class FakeInterfaceHandle implements BackendInterfaceHandle {
   }
 
   @override
+  void abandonTransfer(int transferId) {
+    // Contract no-op: fake completions are all deterministically
+    // synthesized by scripts / shutdown paths (with
+    // disconnectSubmissionsAccepted the gone device's "callback
+    // never arrives" shape is modeled by _cancelTransfer itself),
+    // so there is no real-backend shape of a driver-never-completes
+    // IRP holding drain predicates hostage; late deliveries after
+    // a core-side synthesized settlement are dropped by
+    // registry.deliver, and the fake has no table to leave — the
+    // arrival face just leaves a trace, funneled into
+    // [FakeUsbBackend.abandonedTransferIds] (the propagation
+    // assertion source).
+    handle._backend.abandonedTransferIds.add(transferId);
+  }
+
+  @override
   Future<void> clearHalt(int endpointAddress) async {
     _guardReleased(); // Guard spectrum: one of the five guarded members.
     // The fake has no halt state — the record is the semantics (the
@@ -1607,6 +1782,22 @@ class FakeInterfaceHandle implements BackendInterfaceHandle {
           '(macOS platform form)',
         ),
       );
+    } else if (handle._backend.disconnectControlsAccepted &&
+        handle._device.isGone) {
+      // Windows shape on a gone device: release
+      // abandons this interface's in-flight controls — zombie bit +
+      // 'release' site record, **no Future settlement, record stays in
+      // the table** (the real directed CancelIoEx is ineffective on the
+      // unplugged device; the abandoned bit releases the deferred-free
+      // key so nativeReleased completes, while the Future hangs until
+      // close's synthetic settlement). The zombie bit guards the site
+      // record; close later settles the Future Cancelled without
+      // re-recording.
+      for (final c in handle._pendingControls) {
+        if (!identical(c.origin, this) || c.zombie) continue;
+        c.zombie = true;
+        handle._backend.abandonedControls.add('release');
+      }
     } else {
       // Directional Cancelled for in-flight control transfers
       // originating from this interface (the interface-level control

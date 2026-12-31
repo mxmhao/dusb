@@ -28,6 +28,12 @@ final class UsbDeviceConnected extends UsbHotplugEvent {
 ///
 /// By the time this event's handler runs, every in-flight transfer and
 /// device-level operation for that device has already been settled.
+/// This settlement — and that ordering guarantee — is delivered by the
+/// watch stream: it holds only while a watch subscription is active.
+/// Without one, the library does not coordinate disconnect settlement;
+/// transfers then settle only by their platform completion codes (on
+/// Windows, untimed submits on an unplugged device can hang forever;
+/// timed calls still settle via their timeout).
 final class UsbDeviceDisconnected extends UsbHotplugEvent {
   const UsbDeviceDisconnected(this.id);
 
@@ -42,27 +48,24 @@ final class UsbDeviceDisconnected extends UsbHotplugEvent {
 ///   cost while unsubscribed); registration failure is delivered as a
 ///   stream error and closes the stream; `cancel()` stops watching;
 ///   repeated calls yield independent subscriptions.
-/// - Full-baseline options: the default watch-then-list two-leg model
-///   (call `watchDevices()` first, then `listDevices()`, deduplicating
-///   overlaps by [UsbDeviceId] yourself); or [includeExisting] =
-///   true, where the library merges the snapshot internally — real
-///   events arriving during the merge window are delivered as-is and
-///   their views win; synthetic [UsbDeviceConnected] events are
-///   emitted only for snapshot ids with no event in the window (a
-///   window detach tombstones the id). Registration failure —
-///   snapshot-leg failure included — closes the stream with that
-///   error after delivering any buffered window events. Additive:
-///   the default `false` behaves exactly as before.
+/// - Full-baseline options: the default two-leg model (watch first,
+///   then `listDevices()`, deduplicating overlaps by [UsbDeviceId]);
+///   or [includeExisting] = true — the library merges the snapshot
+///   internally: real events arriving in the merge window win,
+///   synthetic [UsbDeviceConnected] events only cover snapshot ids
+///   with no window event (a window detach tombstones the id), and
+///   snapshot-leg failure closes the stream after buffered events
+///   (additive: the default `false` behaves exactly as before).
 /// - Per-id attach/detach alternation is normalized: duplicate
-///   Detached events are dropped silently; duplicate Connected events
-///   pass through, each carrying its own view (Windows re-arrivals
-///   after driver installation carry fresh views — consume them
-///   idempotently by replacement). Re-enumeration pairs
-///   (terminate+rematch on macOS, remove+arrive on driver rebinding)
-///   are delivered in full, never folded — the first Connected's view
-///   goes stale, so re-`listDevices()` for a fresh one. The first
-///   event for an id after subscribing passes either way (an orphan
-///   Detached is not an error). Coverage matches `listDevices()`:
-///   external hubs included, root hubs excluded on all platforms.
+///   Detached events are dropped; duplicate Connected pass through,
+///   each with its own view (consume by replacement). Re-enumeration
+///   pairs (macOS terminate+rematch, driver-rebind remove+arrive)
+///   are never folded — the first Connected's view goes stale, so
+///   re-`listDevices()`; a first-ever orphan Detached is not an
+///   error. Coverage matches `listDevices()` (hubs in, roots out).
+/// - Disconnect settlement rides on this stream: with an active
+///   subscription, unplug batch-settles in-flight transfers before
+///   the Disconnected event; without one, the library does not
+///   coordinate disconnect settlement.
 Stream<UsbHotplugEvent> watchDevices({bool includeExisting = false}) =>
     watchDevicesImpl(includeExisting: includeExisting);

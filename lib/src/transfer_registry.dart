@@ -311,6 +311,21 @@ final class TransferRegistry {
       if (test(r)) r,
   ];
 
+  /// Atomic check-and-settle (the race adjudicator between a
+  /// synthesized settlement and the real callback): settles only
+  /// if still in the table, reporting whether this side won. Used
+  /// by the convenience-layer timeout backstop against a late real
+  /// callback (callback first → record already out → false, the
+  /// backstop yields; callback never arrives → true, the backstop
+  /// takes over). Semantics = check [_byId], then [settle] — both
+  /// steps inside one synchronous section on the isolate, nothing
+  /// interleaves between them.
+  bool settleIfPending(int transferId, BackendTransferCompletion completion) {
+    if (!_byId.containsKey(transferId)) return false;
+    settle(transferId, completion);
+    return true;
+  }
+
   /// Completion reconciliation (immediate-finalization semantics — shared
   /// by the [deliver] reorder face and the synthesized-finalization paths
   /// such as disconnect batches): finalizes the record, advances the lease

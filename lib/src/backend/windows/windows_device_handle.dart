@@ -276,6 +276,18 @@ const int kWindowsControlIdBase = 0x80000000;
 /// 2^31 wraparound no old record can still be in flight, so no collisions.
 int nextWindowsControlId(int seq) => kWindowsControlIdBase | (seq & 0x7fffffff);
 
+/// Control-transfer timeout grace (the timeout leg's disconnect
+/// backstop): after the user-space timeout fires its CancelIoEx, a live
+/// device delivers the real ERROR_OPERATION_ABORTED callback well inside
+/// this window; an unplugged one never completes (the WinUSB platform
+/// fact — unplugged in-flight IO does not complete), so the grace
+/// deadline then settles the record synthetically (ControlTimeout typing
+/// — timedOut is already set) and abandons it. Same magnitude as the
+/// core's bulk-side settle grace (handle.dart `_timeoutSettleGrace`);
+/// [submitControl]'s dartdoc publishes timeout + this grace as the
+/// absolute delivery bound of a timed control transfer on a dead device.
+const Duration kWindowsControlTimeoutGrace = Duration(milliseconds: 250);
+
 /// In-flight control-transfer record: a [_WinTransfer] (control
 /// completions ride the same TP_IO chain) + user-space timeout face.
 final class _PendingControl {
@@ -327,6 +339,20 @@ final class _PendingControl {
   /// settlement (both may arrive) deliver only once; records still leave
   /// the table only in the real callback (the drain predicate of close).
   bool settled = false;
+
+  /// Abandoned bit (**the record stays in the table**):
+  /// set when the group stops waiting on this record's real callback for
+  /// drain purposes — close's synthetic settlement, release's directed
+  /// cancellation (the deferred-free key), and the timeout grace
+  /// backstop. Drain predicates ([close]'s teardown checks,
+  /// [hasOwnedInFlight]) read only the non-abandoned subset; the record
+  /// still leaves the table only in the real callback (the reaping
+  /// discipline — CancelIoEx retires async, the kernel may still DMA-write
+  /// buf — is unchanged), and a late real callback delivers nothing
+  /// (settled) yet restores the invariants by leaving the table. One that
+  /// never arrives keeps the teardown pin alive for the process lifetime
+  /// (bounded leak, same shape as the bulk-side [_WinusbGroup._abandoned]).
+  bool abandoned = false;
 }
 
 /// In-flight registry (Dart-side reconciliation: globally unique transferIds, one table shared across interfaces).
@@ -407,13 +433,43 @@ final class _WinusbGroup {
   /// record is silently dropped.
   final Map<int, _PendingWinTransfer> _pending = {};
 
+  /// In-flight ids abandoned alongside a synthesized settlement
+  /// ([abandonOne]): their IRPs may still complete on the kernel
+  /// side — the callable must not be closed on them (a non-forced
+  /// teardown closes the callable and a late callback then crashes
+  /// the VM — exactly the shape the drain-first discipline guards
+  /// against). A late real callback removes its id from this set
+  /// (the rec==null branch of [_onTpIoComplete]); the teardown
+  /// **pin holds until the last abandoned record is cleared by its
+  /// late callback** (only then are both tables empty and the
+  /// release branch of [_maybeRunTeardown] taken), while one that
+  /// never arrives stays for the process lifetime (bounded leak:
+  /// one TP_IO + callable per group). **While non-empty,
+  /// [_runTeardownNow] always runs in the forced form** (drain
+  /// predicates not held hostage; the callable stays open for
+  /// late callbacks).
+  final Set<int> _abandoned = {};
+
   /// In-flight control-transfer table (id → record, disjoint id range).
   /// Records leave **only in the real callback** (synthetic settlement
-  /// only sets settled): a late kernel completion still rides the TP_IO
-  /// callback and writes the OVERLAPPED — leaving the table = completion
-  /// delivered, the drain predicate of [close]; native attachments are
-  /// reaped by the real callback (see [_PendingControl.setup]).
+  /// only sets settled — and the abandoned bit): a late
+  /// kernel completion still rides the TP_IO callback and writes the
+  /// OVERLAPPED — leaving the table = completion delivered, the reaping
+  /// discipline of [close]'s drain; native attachments are reaped by the
+  /// real callback (see [_PendingControl.setup]). The table therefore
+  /// holds **in-flight records + abandoned zombies** (post-disconnect
+  /// accepts whose IRPs never complete — the WinUSB platform fact);
+  /// drain predicates read the live subset via [_hasLiveControl], so a
+  /// zombie cannot hold teardown hostage — it waits for its late real
+  /// callback (which drops through settled-idempotent) or pins the
+  /// forced tier for the process lifetime (bounded leak).
   final Map<int, _PendingControl> _pendingControl = {};
+
+  /// Whether any non-abandoned control record remains (the drain
+  /// predicate's live subset of [_pendingControl]; abandoned zombies
+  /// leave only in their real callback and must not hold teardown,
+  /// deferred frees, or [hasOwnedInFlight] hostage).
+  bool get _hasLiveControl => _pendingControl.values.any((c) => !c.abandoned);
 
   /// Control-transfer id sequence (input of [nextWindowsControlId]).
   int _controlSeq = 0;
@@ -531,7 +587,15 @@ final class _WinusbGroup {
     }
     _libcFree(native.cast<Void>()); // same-heap pair of _libcMalloc
     final rec = _pending.remove(transferId);
-    if (rec == null) return; // late real callback — drop
+    if (rec == null) {
+      // Late real callback (record already settled or abandoned) —
+      // dropped. An abandoned record arriving here is the only signal
+      // that its kernel IRP has terminated: remove it from
+      // [_abandoned] and re-probe teardown (release the pin only if
+      // this was the last abandoned record; others keep it held).
+      if (_abandoned.remove(transferId)) _maybeRunTeardown();
+      return;
+    }
     if (result == errorSuccess) {
       rec.onCompleted(
         BackendTransferSucceeded(transferId, actualLength: bytesTransferred),
@@ -669,7 +733,11 @@ final class _WinusbGroup {
   /// a timeout = flag + single-OVERLAPPED `CancelIoEx`, classified
   /// ControlTimeout by the flag. `timeout: null` = no limit (close/release
   /// the only cancellation). Kernel PIPE_TRANSFER_TIMEOUT stays 0 — one
-  /// timeout source.
+  /// timeout source. On a disconnected device the cancelled IRP never
+  /// completes, so a timed transfer is bounded by timeout +
+  /// [kWindowsControlTimeoutGrace] (the grace deadline settles
+  /// synthetically with the same ControlTimeout typing — absolute bound,
+  /// not a best effort).
   ///
   /// A rejected submit throws synchronously (async body → Future error).
   /// Completes with (code, bytes, IN-success copy) — setup/buf ownership
@@ -752,6 +820,27 @@ final class _WinusbGroup {
         // Single-OVERLAPPED cancellation (only this transfer, not other
         // in-flight IO on the handle). FALSE = completion already won.
         cancelIoEx(_file, rec.native.cast<Void>());
+        // Disconnect leg backstop: on an unplugged device the
+        // cancelled IRP never completes (the WinUSB platform fact), so
+        // the timer re-arms itself as a grace deadline — the field
+        // reassignment means the shared cancel sites (real callback,
+        // close's synthetic settlement) cancel the grace too. A real
+        // callback inside the window wins (settled first, delivery is
+        // its own); the grace deadline then settles synthetically —
+        // ControlTimeout typing (timedOut already set) — and abandons
+        // the record (drain predicates stop waiting on it).
+        rec.timer = Timer(kWindowsControlTimeoutGrace, () {
+          final graceRec = _pendingControl[id];
+          if (graceRec == null || graceRec.settled) return;
+          graceRec.settled = true;
+          graceRec.abandoned = true;
+          graceRec.onCompleted(errorOperationAborted, 0, null);
+          // Both bookkeeping passes of a real-callback removal: the
+          // record stays in the table (b-form), but the live subset the
+          // predicates read just lost its last member maybe.
+          _maybeFreeDeferred(graceRec.owner);
+          _maybeRunTeardown();
+        });
       });
     }
     return completer.future;
@@ -759,13 +848,34 @@ final class _WinusbGroup {
 
   /// Directed cancellation of in-flight control transfers (no synthetic
   /// settlement — the real callback carries it): [owner] null = all
-  /// (device close), non-null = by interface (release). Per-record
-  /// CancelIoEx → real 995 callbacks → Cancelled. Only sent when
-  /// something is in flight; never touches a dead handle.
-  void cancelPendingControl({WindowsInterfaceHandle? owner}) {
+  /// (device-level cancel seam), non-null = by interface (release).
+  /// Per-record CancelIoEx → real 995 callbacks → Cancelled. Only sent
+  /// when something is in flight; never touches a dead handle.
+  ///
+  /// [abandoning] = the release companion face: on a disconnected
+  /// device the cancelled IRPs never complete, so release additionally
+  /// sets each matched record's abandoned bit — the deferred free keyed
+  /// on [hasOwnedInFlight] would otherwise wait on zombies forever
+  /// (release-without-close hung). The record stays in
+  /// the table (its real callback still reaps); on a live device the bit
+  /// is inert for the outcome (the real callback arrives, delivers
+  /// Cancelled, and removes the record anyway) — the earliest possible
+  /// free it unlocks is still inside release's own synchronous section,
+  /// the same instant the bulk-side deferred branch frees after its
+  /// directed cancellation.
+  /// The device-level cancel seam keeps abandoning off — it is the
+  /// convenience-layer timeout carrier, not a lifecycle wrap-up.
+  void cancelPendingControl({
+    WindowsInterfaceHandle? owner,
+    bool abandoning = false,
+  }) {
     if (_closed) return;
     for (final ctl in _pendingControl.values) {
       if (owner != null && !identical(ctl.owner, owner)) continue;
+      if (ctl.abandoned) {
+        continue; // already abandoned — CancelIoEx resent needlessly
+      }
+      if (abandoning) ctl.abandoned = true;
       cancelIoEx(_file, ctl.native.cast<Void>());
     }
   }
@@ -773,12 +883,18 @@ final class _WinusbGroup {
   /// Synthetic settlement of in-flight controls (close backstop): the
   /// real callback may never arrive (unplugged in-flight IO does not
   /// complete on its own) — settle now, never hang. **Removes no record,
-  /// frees nothing** — only sets settled; the real callback reaps (the
-  /// kernel may still DMA-write buf under async CancelIoEx retirement).
+  /// frees nothing** — only sets settled (and the abandoned bit:
+  /// post-close every in-table record is a zombie by construction —
+  /// [submitControl] refuses torn-down groups — so the drain predicates
+  /// must not wait on any of them); the real callback reaps (the kernel
+  /// may still DMA-write buf under async CancelIoEx retirement). The
+  /// settled skip keeps already-abandoned records (grace / release
+  /// companion) untouched — no re-settlement, no double delivery.
   void _settleControlSynthetically() {
     for (final ctl in _pendingControl.values.toList()) {
-      if (ctl.settled) continue; // real callback already delivered
+      if (ctl.settled) continue; // already delivered (grace / earlier pass)
       ctl.settled = true;
+      ctl.abandoned = true;
       ctl.timer?.cancel();
       // 995 goes through onCompleted's combined classification: if the
       // user-space timeout timer already fired (timedOut set), this
@@ -797,6 +913,34 @@ final class _WinusbGroup {
     if (rec == null) return;
     // FALSE = late cancellation of a completed transfer — ignore.
     cancelIoEx(_file, rec.native.cast<Void>());
+  }
+
+  /// Single-transfer abandonment (the synthesized-settlement
+  /// companion primitive; the group-side landing point of
+  /// [BackendInterfaceHandle.abandonTransfer]). Control ids are
+  /// unreachable here by construction — they live in the disjoint
+  /// high-bit range ([kWindowsControlIdBase]) and never enter
+  /// [_pending], so the lookup is a structural no-op for them (the
+  /// control plane's own abandonment is the [_PendingControl.abandoned]
+  /// bit, a different mechanism — b-form, record stays in table).
+  /// The record leaves
+  /// [_pending] immediately (drain predicates stop waiting for it)
+  /// and enters [_abandoned] (the teardown-pin criterion). Record
+  /// absent = already completed / already abandoned — no-op. The
+  /// native record (the libc-malloc'd `_WinTransfer`) is left
+  /// untouched: a late real callback frees it before the table
+  /// lookup exactly as before (it carries its own id, no table
+  /// needed); one that never arrives leaks boundedly per in-flight
+  /// record. Two bookkeeping passes follow the removal: the
+  /// deferred interface-release check (that interface's in-flight
+  /// count may have reached zero) and the drain check (the group
+  /// may be waiting on this last record to tear down).
+  void abandonOne(int transferId) {
+    final rec = _pending.remove(transferId);
+    if (rec == null) return;
+    _abandoned.add(transferId);
+    _maybeFreeDeferred(rec.owner);
+    _maybeRunTeardown();
   }
 
   /// In-group claim: first interface → shared handle; others →
@@ -854,13 +998,17 @@ final class _WinusbGroup {
   /// never-arriving callback skips the free (see [_runTeardownNow]).
   final Map<WindowsInterfaceHandle, int> _deferredInterfaceFrees = {};
 
-  /// Whether this interface has records in either table (identical-ownership check).
+  /// Whether this interface has live records in either table
+  /// (identical-ownership check; the release-deferred-free key).
+  /// Abandoned control zombies do not count: on a disconnected
+  /// device their IRPs never complete, so waiting on them would hang
+  /// the deferred free — and with it `nativeReleased` — forever.
   bool hasOwnedInFlight(WindowsInterfaceHandle owner) {
     for (final rec in _pending.values) {
       if (identical(rec.owner, owner)) return true;
     }
     for (final ctl in _pendingControl.values) {
-      if (identical(ctl.owner, owner)) return true;
+      if (!ctl.abandoned && identical(ctl.owner, owner)) return true;
     }
     return false;
   }
@@ -934,7 +1082,9 @@ final class _WinusbGroup {
     // Synthetic settlement of in-flight controls: their Futures bypass
     // the registry (the core has no wait face for them) — the real
     // callback may never arrive, so settle now and never hang; records
-    // stay in the table (real callback reaps + drain predicate).
+    // stay in the table (real callback reaps) but are abandoned, so
+    // the drain predicates below read past them (otherwise the
+    // teardown would wait on zombies up to the 60s forced gate).
     _settleControlSynthetically();
     // Stash the three native references now (later submits see null →
     // disconnected / throw, never touching doomed handles); the teardown
@@ -967,19 +1117,38 @@ final class _WinusbGroup {
   /// nulled by [_runTeardownNow] — the idempotence bit).
   _TeardownBag? _teardownBag;
 
-  /// Post-close drain trigger (called after every [_onTpIoComplete] removal).
+  /// Post-close drain trigger (called after every [_onTpIoComplete] removal
+  /// and every control-plane abandonment — zombies leave only in their real
+  /// callback, which re-enters here through the removal path).
   void _maybeRunTeardown() {
     if (!_closed) return;
-    if (_pending.isNotEmpty || _pendingControl.isNotEmpty) return;
+    // Live subset only: abandoned control zombies must not hold
+    // the drain hostage — a disconnect-window accept would otherwise
+    // park the teardown on the 60s forced gate.
+    if (_pending.isNotEmpty || _hasLiveControl) return;
     if (_teardownBag != null) {
       _runTeardownNow();
       return;
     }
-    // Late drain after the forced tier: close TP_IO / callable
-    // explicitly, then drop the keep-alive entry (removing the Dart
-    // reference alone frees no native resource).
+    // Late drain after the forced tier: no further completion
+    // callbacks will arrive, so TP_IO / the callable are closed
+    // explicitly before the keep-alive entry is removed; dropping
+    // the Dart reference alone frees no native resource. Must not
+    // release while abandoned records are present: the invariant
+    // "both tables empty ⇒ all kernel IRPs terminated" is broken
+    // by abandonment — the IRPs in [_abandoned] still hang on
+    // this callable, and closing it now would let their late
+    // callbacks hit a closed callable = VM crash. Abandoned control
+    // zombies ([_pendingControl] records) hang on it the same way —
+    // the release branch waits for both sets to clear.
+    // The release branch runs only once the last abandoned record
+    // is cleared late (removed from _abandoned in the rec==null
+    // branch of [_onTpIoComplete] / removed from _pendingControl
+    // in the control branch, re-entering here); one that never
+    // arrives keeps the pin for the process lifetime (bounded
+    // leak, see [_abandoned] / [_PendingControl.abandoned]).
     final pinned = _pinnedBag;
-    if (pinned != null) {
+    if (pinned != null && _abandoned.isEmpty && _pendingControl.isEmpty) {
       if (pinned.tpIo != null) closeThreadpoolIo(pinned.tpIo!);
       pinned.ioCallable?.close();
       teardownKeepAlive.remove(pinned);
@@ -1000,7 +1169,8 @@ final class _WinusbGroup {
       if (_teardownBag == null) {
         return; // already torn down (event-driven face won)
       }
-      if (_pending.isEmpty && _pendingControl.isEmpty) {
+      if (_pending.isEmpty && !_hasLiveControl) {
+        // Live subset drained — zombies stay for the forced tier's pin.
         _runTeardownNow();
         return;
       }
@@ -1036,7 +1206,18 @@ final class _WinusbGroup {
     final bag = _teardownBag;
     if (bag == null) return; // already torn down / never bagged
     _teardownBag = null;
-    if (forced) {
+    // An abandoned record still in the set means a kernel-side IRP
+    // still hangs on this callable: a non-forced teardown would close
+    // it and a late callback would crash the VM (the "tables empty ⇒
+    // all completions delivered" invariant is broken by abandonment,
+    // restored here; bounded leak documented on [_abandoned]).
+    // An in-table control record forces the same way: post-close every
+    // in-table control is abandoned by construction (submitControl
+    // refuses torn-down groups), so a non-empty [_pendingControl] here
+    // means exactly "control zombies present".
+    final effectiveForced =
+        forced || _abandoned.isNotEmpty || _pendingControl.isNotEmpty;
+    if (effectiveForced) {
       // The forced tier closes only the exclusive resources: TP_IO /
       // callable / records are pinned into keep-alive (a late completion
       // hits a live chain and reaps idempotently); keep-alive is
@@ -1057,10 +1238,10 @@ final class _WinusbGroup {
     }
     if (bag.firstHandle != null) winUsbFree(bag.firstHandle!);
     closeHandle(_file);
-    if (forced) {
-      // Deferred-free wait faces complete: the exclusive resources are
-      // closed ("close returns → reopen works"), the rest belongs to
-      // keep-alive; the real free still happens if a late record drains.
+    if (effectiveForced) {
+      // Deferred-free wait faces complete: the exclusive resources
+      // are closed ("close returns → reopen works"), the rest belongs
+      // to keep-alive; the real free still happens if a late record drains.
       for (final iface in _deferredInterfaceFrees.keys.toList()) {
         iface._completeDeferredFree();
       }
@@ -1428,6 +1609,11 @@ final class WindowsInterfaceHandle implements BackendInterfaceHandle {
   }
 
   @override
+  void abandonTransfer(int transferId) {
+    _group.abandonOne(transferId);
+  }
+
+  @override
   Future<void> clearHalt(int endpointAddress) async {
     // The seam is async-signatured; the implementation stays sync FFI.
     _guardReleased();
@@ -1493,7 +1679,10 @@ final class WindowsInterfaceHandle implements BackendInterfaceHandle {
     // CancelIoEx, the real callbacks carrying the wait as Cancelled;
     // needed while the group lives (multi-interface), and close's
     // CancelIoEx(file, null) + synthetic settlement backstop the rest.
-    _group.cancelPendingControl(owner: this);
+    // Abandoning face: on a disconnected device those callbacks
+    // never arrive — the abandoned bit releases the deferred-free key
+    // (see [cancelPendingControl]).
+    _group.cancelPendingControl(owner: this, abandoning: true);
     // Derived-handle release decision: in-flight records → directed
     // wrap-up + deferred free (an immediate free leaves in-flight
     // OVERLAPPEDs dangling); group-first belongs to the group, no

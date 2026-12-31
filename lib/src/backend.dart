@@ -988,6 +988,20 @@ abstract interface class BackendInterfaceHandle {
   /// backend may implement it as a no-op.
   void cancelTransfer(int transferId);
 
+  /// Abandons an in-flight record after a synthesized settlement
+  /// (disconnect batch or convenience-layer timeout backstop): the
+  /// record leaves the backend's in-flight table without waiting for
+  /// its real completion callback, so drain predicates (deferred
+  /// interface release / group teardown) are no longer held hostage by
+  /// a transfer the driver may never complete (Windows disconnect:
+  /// once WinUSB accepts a submission, no completion or cancel
+  /// primitive ever settles it). Native-memory discipline is
+  /// unchanged: a late real callback still reclaims what it always
+  /// reclaimed; one that never arrives leaks boundedly, per in-flight
+  /// record (the same trade the control plane already makes). Platforms
+  /// whose kernel always settles cancels (macOS / Linux): a no-op.
+  void abandonTransfer(int transferId);
+
   /// Clears an endpoint STALL — a dedicated platform primitive
   /// (`ClearPipeStallBothEnds` / `WinUsb_ResetPipe` /
   /// `USBDEVFS_CLEAR_HALT`: pipe-level halt clearing + data toggle

@@ -37,14 +37,16 @@ abstract class UsbInterface {
   /// only form available** — device-level control transfers do not
   /// exist under WinUSB (see [UsbDeviceHandle.controlTransferIn]).
   /// [timeout] is required: on expiry the Future ends with
-  /// `UsbControlTimeoutException`; an explicit null means no deadline
-  /// (a device NAKing the status stage keeps the Future pending until
-  /// disconnect — prefer a finite value; the only cancellation surface
-  /// for an untimed control transfer is [release] or
-  /// [UsbDeviceHandle.close], which settle it with
+  /// `UsbControlTimeoutException` — on Windows an **absolute bound**
+  /// (the timeout plus a short settle grace): a transfer accepted
+  /// just before an unplug would otherwise never complete there. An
+  /// explicit null means no deadline (release /
+  /// [UsbDeviceHandle.close] then settles it with
   /// `UsbTransferCancelledException`; `Duration.zero` means an
-  /// immediate timeout). The full catch surface for failures is
-  /// `UsbControlException`.
+  /// immediate timeout). After a delivered disconnect, new
+  /// interface-level controls never reach the system — the Future
+  /// ends with `UsbDisconnectedException` immediately. The full
+  /// catch surface for failures is `UsbControlException`.
   Future<Uint8List> controlTransferIn(
     UsbControlRequest request,
     int length, {
@@ -53,7 +55,9 @@ abstract class UsbInterface {
 
   /// Interface-level control transfer (OUT): sends [data] (null = no
   /// data stage), returning the ACKed byte count. [timeout] semantics
-  /// as in [controlTransferIn] (required; explicit null = no deadline).
+  /// as in [controlTransferIn] (required; explicit null = no
+  /// deadline). After a delivered disconnect the Future ends with
+  /// `UsbDisconnectedException` immediately, as the IN form does.
   Future<int> controlTransferOut(
     UsbControlRequest request, {
     Uint8List? data,

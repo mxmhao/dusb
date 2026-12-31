@@ -174,7 +174,9 @@ class _DeviceHandle implements UsbDeviceHandle {
   /// persistent death-state ranking (the reclamation duty continues;
   /// the transfer-face freeze is orthogonal); persistent death
   /// states ([_closed] / [_invalidated] / interface release) are
-  /// still ruled on before this flag.
+  /// still ruled on before this flag. Interface-level control
+  /// transfers join the refusal (plain Disconnected); device-
+  /// level operations stay unflagged (see [_finalizeByDisconnect]).
   bool _disconnected = false;
 
   /// Current-configuration cache (one GET_CONFIGURATION at open; 0
@@ -790,9 +792,12 @@ class _DeviceHandle implements UsbDeviceHandle {
   /// release orchestration hang together; macOS / Linux (submission
   /// side refuses with disconnect codes) have no such shape, and the
   /// flag is semantically neutral there (one hop earlier into the
-  /// same completion-side settlement). Control transfers and
-  /// device-level operations carry no flag: in the same window the
-  /// control plane settles naturally with the system's real result.
+  /// same completion-side settlement). Interface-level control
+  /// transfers join the flag (the same acceptance window
+  /// accepts control IRPs that never complete; plain Disconnected,
+  /// matching the ledger settlement type); device-level operations
+  /// carry no flag (Windows has no device-level control face;
+  /// elsewhere the submit side refuses with real disconnect codes).
   void _finalizeByDisconnect() {
     // Kill active pipelines first (streams/sinks close with
     // Disconnected); the in-flight batch settlement follows — two
@@ -813,6 +818,16 @@ class _DeviceHandle implements UsbDeviceHandle {
           error: BackendTransferError.disconnected,
         ),
       );
+      // The backend's in-flight table is drained in step with the
+      // synthesized settlement (abandonTransfer): a submission
+      // WinUSB accepted inside the disconnect acceptance window is
+      // settled by neither a completion nor any cancel primitive —
+      // without abandonment, the drain predicates (deferred
+      // interface release / group teardown) stay hostage to that
+      // IRP until the 60s forced-teardown gate. A late real
+      // callback still reclaims as always (record absent →
+      // dropped).
+      record.backendInterface.abandonTransfer(record.id);
     }
     // Device-level operations in flight at the disconnect moment
     // settle first too — when the event handler runs, no further
@@ -1201,6 +1216,22 @@ class _Interface implements UsbInterface {
         'controlTransferIn(interface $_number)',
       );
     }
+    // Disconnect flag: inside the Windows
+    // acceptance window WinUSB still accepts control IRPs that will
+    // never complete — the bulk entries close the same window the
+    // same way. Plain Disconnected (not the transfer-flavored
+    // type): controls are ledger-tracked device-level operations here,
+    // settled by the disconnect batch with exactly this type. Device-
+    // level controls stay unflagged (Windows has no device-level face;
+    // elsewhere the submit side refuses with real disconnect codes).
+    if (_owner._disconnected) {
+      return Future<Uint8List>.error(
+        UsbDisconnectedException(
+          'dusb: controlTransferIn(interface $_number) never reaches the '
+          'system — device disconnected',
+        ),
+      );
+    }
     _validateControlRequest(request, length: length);
     final immediate = _immediateControlTimeout(timeout);
     if (immediate != null) return Future<Uint8List>.error(immediate);
@@ -1219,6 +1250,15 @@ class _Interface implements UsbInterface {
     if (_deathCause == _InterfaceDeathCause.invalidated) {
       return _owner._invalidatedError<int>(
         'controlTransferOut(interface $_number)',
+      );
+    }
+    // Disconnect flag — the OUT twin of controlTransferIn above.
+    if (_owner._disconnected) {
+      return Future<int>.error(
+        UsbDisconnectedException(
+          'dusb: controlTransferOut(interface $_number) never reaches the '
+          'system — device disconnected',
+        ),
       );
     }
     _validateControlRequest(request, data: data);
@@ -1671,8 +1711,42 @@ base mixin _EndpointGuards {
           record.backendInterface.cancelTransfer(record.id);
         }
       } catch (_) {}
+      // Zombie backstop: the cancel primitive's real callback is
+      // the regular settlement vehicle (it can still carry
+      // partialData — worth waiting for when it can arrive), but
+      // an IRP the driver holds inside the disconnect acceptance
+      // window never completes and no cancel primitive settles it
+      // — the timeout promise must not depend on kernel
+      // cooperation. After the grace window the synthesized
+      // settlement takes over (first to arrive wins: callback
+      // first → the record is already out of the table → this
+      // side yields), and the backend record is abandoned in step
+      // (drain predicates unblocked).
+      Timer(_timeoutSettleGrace, () {
+        final won = _owner._owner._registry.settleIfPending(
+          record.id,
+          BackendTransferFailed(
+            record.id,
+            error: BackendTransferError.cancelled,
+          ),
+        );
+        if (won) record.backendInterface.abandonTransfer(record.id);
+      });
     });
   }
+
+  /// Grace window for the timeout backstop: headroom for the real
+  /// callback (possibly carrying partialData) to arrive after the
+  /// cancel primitive fires. On the normal path the callback lands
+  /// within microseconds to milliseconds and the record leaves the
+  /// table, so the grace timer finds nothing to settle; only an
+  /// absent callback (the zombie shape) is closed out by it — no
+  /// hot-path cost. 250ms: far wider than routine TP_IO delivery
+  /// latency (overloaded-machine margin included); an absolute
+  /// additive bound — whatever the timeout value, settlement lands
+  /// by timeout + 250ms (a zombie IRP would otherwise leave the
+  /// Future unsettled forever).
+  static const Duration _timeoutSettleGrace = Duration(milliseconds: 250);
 
   /// The shared submit-core tail (IN/OUT `_submitCore` converged
   /// token-for-token; the two wings keep their staging heads and
